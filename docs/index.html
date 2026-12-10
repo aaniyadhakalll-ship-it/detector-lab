@@ -133,7 +133,8 @@
   <div class="group"><span>Style</span><div class="seg" id="genres"></div></div>
   <div class="group"><span>Rewrite</span><div class="seg" id="modes">
     <button type="button" data-m="quick" aria-pressed="true" title="Free and instant: swaps AI phrases and restructures some sentences, but can't fully rewrite">Quick · light edit</button>
-    <button type="button" data-m="deep" aria-pressed="false" title="Fully rewrites sentences using an AI model and your API key">Deep · full rewrite</button>
+    <button type="button" data-m="local" aria-pressed="false" title="Full rewrite by a small AI model running in your browser. Free, no key, one-time download.">Deep · on-device</button>
+    <button type="button" data-m="deep" aria-pressed="false" title="Full rewrite using Claude, ChatGPT or Gemini with your own API key">Deep · API</button>
   </div></div>
 </div>
 
@@ -181,7 +182,7 @@
   <div class="legend"><span><i style="background:var(--red-soft);border:1px solid var(--red)"></i>Heatmap: the AI's #1 guess / likely flagged</span><span><i style="background:var(--amber-soft);border:1px solid var(--amber)"></i>in its top 10 / borderline</span><span id="lmStatus"></span><span>Detector scores are <b>estimates</b> modelled on each tool's published approach, not its real result.</span></div>
 </section>
 
-<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and your text is only sent to an AI provider if you use Deep mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
+<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and Your text only leaves your device if you use Deep · API mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
 </div>
 
 <!-- settings drawer -->
@@ -189,6 +190,14 @@
   <div class="panel">
     <div style="display:flex;align-items:center"><h2>AI settings</h2><button class="pill-link" id="closeSettings" type="button" style="margin-left:auto">Close</button></div>
     <p class="hint">Deep mode sends your text to an AI model to rewrite it, then rescores and repeats until it reads naturally. You need your own API key, which is sent only to the provider you pick.</p>
+    <h3 style="font:600 15px Inter,sans-serif;margin:18px 0 0">On-device model (no key needed)</h3>
+    <label for="localModel">Model</label>
+    <select id="localModel">
+      <option value="onnx-community/Qwen2.5-0.5B-Instruct">Fast: Qwen2.5 0.5B (≈0.5 GB download)</option>
+      <option value="onnx-community/Qwen2.5-1.5B-Instruct">Better: Qwen2.5 1.5B (≈1 GB download, slower)</option>
+    </select>
+    <p class="hint">Downloads once, then runs offline from your browser's cache. It's much faster in Chrome or Edge with WebGPU.</p>
+    <h3 style="font:600 15px Inter,sans-serif;margin:22px 0 0">API mode</h3>
     <label for="provider">Provider</label>
     <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI (ChatGPT)</option><option value="gemini">Google (Gemini)</option></select>
     <label for="model">Model (optional)</label>
@@ -561,6 +570,76 @@ async function fullAnalyze(text, genre) {
   return analyze(text, genre, lm);
 }
 
+/* ======================================================= on-device rewriter (no API key) */
+const GEN = { pipe: null, id: null, loading: null };
+async function loadGenerator(id, onStep) {
+  if (GEN.pipe && GEN.id === id) return GEN.pipe;
+  if (GEN.loading && GEN.id === id) return GEN.loading;
+  GEN.id = id;
+  GEN.loading = (async () => {
+    let T;
+    try { T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1"); }
+    catch (e) { GEN.loading = null; throw new Error("Couldn't download the on-device model. Check your internet connection, or a school or work network may be blocking cdn.jsdelivr.net or huggingface.co."); }
+    const files = {};
+    const progress_callback = p => {
+      if (p.status === "progress" && p.total) { files[p.file] = [p.loaded, p.total];
+        const [l, t] = Object.values(files).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
+        onStep(`Downloading model ${Math.round(100 * l / t)}% (${Math.round(t / 1e6)} MB)…`); }
+    };
+    const webgpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
+    const tries = webgpu ? [{ device: "webgpu", dtype: "q4f16" }, { device: "webgpu", dtype: "q4" }, { device: "wasm", dtype: "q4" }] : [{ device: "wasm", dtype: "q4" }];
+    let err;
+    for (const opt of tries) {
+      try { GEN.pipe = await T.pipeline("text-generation", id, { ...opt, progress_callback }); GEN.device = opt.device; return GEN.pipe; }
+      catch (e) { err = e; console.warn("generator load failed", opt, e); }
+    }
+    GEN.loading = null; throw new Error("Couldn't load the on-device model: " + (err && err.message || err));
+  })();
+  return GEN.loading;
+}
+
+const SHORT_BAN = "furthermore, moreover, additionally, in conclusion, overall, delve, crucial, pivotal, vital, landscape, foster, leverage, robust, seamless, ensure, enhance, significant, comprehensive, it is important to note";
+function cleanGen(s) {
+  return s.replace(/^\s*(?:here(?:'s| is)[^\n:]*:|sure[^\n]*:|rewritten[^\n]*:)\s*/i, "").replace(/^["“](.*)["”]$/s, "$1").replace(/\n*(?:note|i (?:have|kept|changed))[^\n]*$/i, "").trim();
+}
+
+async function localHumanize(text, genre, onStep) {
+  const gen = await loadGenerator($("localModel").value, onStep);
+  const rounds = +$("rounds").value, target = +$("target").value;
+  const style = GENRES[genre].hint || "natural, everyday writing";
+  let current = text, best = { text, score: (await fullAnalyze(text, genre)).overall };
+  for (let r = 1; r <= rounds; r++) {
+    const a = await fullAnalyze(current, genre);
+    const worst = a.lm && a.lm.sentText.length
+      ? a.lm.sentText.map((s, i) => [a.lm.sentTop10[i], s]).sort((x, y) => y[0] - x[0]).slice(0, 2).map(([, s]) => s) : [];
+    const paras = current.split(/\n\s*\n/).filter(p => p.trim());
+    const outParas = [];
+    for (let i = 0; i < paras.length; i++) {
+      onStep(`Round ${r}/${rounds}: rewriting ${paras.length > 1 ? `paragraph ${i + 1}/${paras.length}` : "text"}${GEN.device === "wasm" ? " (CPU, slow)" : ""}…`);
+      const n = words(paras[i]).length;
+      const msgs = [
+        { role: "system", content: "You rewrite text so it sounds like a real person wrote it. You keep every fact and never add new information. You reply with only the rewritten text." },
+        { role: "user", content:
+          `Rewrite this paragraph in the style of ${style}.\n` +
+          `- Mix very short sentences (3-6 words) with longer ones.\n- Use plain, specific words instead of generic ones.\n- Don't start sentences with transition words.\n- Never use: ${SHORT_BAN}.\n` +
+          (worst.length ? `- These sentences sound most robotic, so change them the most: ${worst.map(s => `"${s}"`).join(" ")}\n` : "") +
+          `\nParagraph:\n${paras[i]}` },
+      ];
+      const out = await gen(msgs, { max_new_tokens: Math.min(1024, Math.round(n * 2.2) + 40), do_sample: true, temperature: Math.min(.7 + .1 * r, 1.1), top_p: .92, repetition_penalty: 1.1 });
+      let txt = cleanGen(out[0].generated_text.at(-1).content);
+      const m = words(txt).length;
+      if (m < n * .5 || m > n * 1.8) txt = paras[i];   // reject drafts that drop or invent too much
+      outParas.push(txt);
+    }
+    current = quickHumanize(outParas.join("\n\n"), genre);
+    const s = (await fullAnalyze(current, genre)).overall;
+    if (s < best.score) best = { text: current, score: s };
+    onStep(`Round ${r}: ${s}%`);
+    if (s <= target) break;
+  }
+  return best.text;
+}
+
 /* ======================================================= rendering */
 const col = v => v < 30 ? "var(--green)" : v < 60 ? "var(--amber)" : "var(--red)";
 const label = v => v < 30 ? "Likely human" : v < 60 ? "Mixed" : "Likely AI";
@@ -644,7 +723,7 @@ async function renderOut() {
   const [o, i] = await Promise.all([fullAnalyze(outText, genre), fullAnalyze($("input").value, genre)]);
   renderDetectors($("outDet"), o, i.n >= 40 ? i : null);
   if (mode === "quick" && i.n >= 40 && i.overall - o.overall < 8) $("err").innerHTML =
-    `<span style="color:var(--muted)">Quick mode made light edits only. This text needs its sentences fully rewritten, so switch to <b>Deep · full rewrite</b>.</span>`;
+    `<span style="color:var(--muted)">Quick mode made light edits only. This text needs its sentences fully rewritten, so switch to <b>Deep · on-device</b> (free) or <b>Deep · API</b>.</span>`;
 }
 
 $("go").onclick = async () => {
@@ -653,6 +732,10 @@ $("go").onclick = async () => {
   const btn = $("go"); btn.disabled = true;
   try {
     if (mode === "quick") { outText = quickHumanize(t, genre); }
+    else if (mode === "local") {
+      btn.innerHTML = `<span class="spin"></span>Loading model…`;
+      outText = await localHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`);
+    }
     else {
       btn.innerHTML = `<span class="spin"></span>Working…`;
       outText = await deepHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`);
