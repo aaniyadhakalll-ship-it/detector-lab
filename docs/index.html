@@ -196,7 +196,7 @@
     <select id="localModel">
       <option value="auto" selected>Auto (recommended): the best model your computer can run quickly</option>
       <option value="onnx-community/Qwen2.5-0.5B-Instruct">Fast: Qwen2.5 0.5B (≈0.5 GB download)</option>
-      <option value="onnx-community/Qwen2.5-1.5B-Instruct">Better: Qwen2.5 1.5B (≈1 GB download, slower)</option>
+      <option value="onnx-community/Qwen2.5-1.5B-Instruct">Better: Qwen2.5 1.5B (≈1.2 GB download, needs WebGPU)</option>
     </select>
     <p class="hint">Downloads once, then runs offline from your browser's cache. It's much faster in Chrome or Edge with WebGPU.</p>
     <h3 style="font:600 15px Inter,sans-serif;margin:22px 0 0">Optional: use an API key</h3>
@@ -286,7 +286,7 @@ const MAX_TOKENS = 400;
 function lmStatus(s, msg) { LM.state = s; LM.msg = msg || ""; LM.listeners.forEach(f => f()); }
 async function lmLoad() {
   if (LM.state !== "idle") return;
-  lmStatus("loading", "Downloading AI-detection model (≈40 MB, one time)…");
+  lmStatus("loading", "Downloading AI-detection model (≈130 MB, one time)…");
   try {
     const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1");
     T.env.allowLocalModels = false;
@@ -449,7 +449,7 @@ const SWAPS = [
   [/\bit(?: is|'s) (?:important|worth|crucial) to (?:note|noting|mention|remember) that\s*/gi, ""],
   [/\bit(?: is|'s) worth noting that\s*/gi, ""],
   [/\b(?:in conclusion|in summary|to sum up|overall|ultimately),\s*/gi, ""],
-  [/\bfurthermore,\s*/gi, "Also, "], [/\bmoreover,\s*/gi, "On top of that, "], [/\badditionally,\s*/gi, "Also, "],
+  [/\b(?:furthermore|moreover|additionally|in addition),\s*/gi, ""],
   [/\bplays? a (?:pivotal|crucial|vital|key|significant) role in\b/gi, "matters a great deal in"],
   [/\bdelve(s)? (?:deep )?into\b/gi, "dig$1 into"], [/\bdelving into\b/gi, "digging into"],
   [/\bnavigat(?:e|ing) the complexities of\b/gi, "deal with"],
@@ -517,6 +517,20 @@ function restructure(sents, casual) {
   return out;
 }
 
+// grammar clean-up applied to every rewrite (rules and AI output)
+function fixGrammarFinal(t) {
+  return t
+    .replace(/(^|[.!?]["')]?\s+)(?:And|So|Plus|Also),?\s+([a-z])/g, (m, pre, c) => pre + c.toUpperCase())   // "And we..." -> "We..."
+    .replace(/(^|[.!?]["')]?\s+)But,?\s+([a-z])/g, (m, pre, c) => pre + "However, " + c)                    // "But it..." -> "However, it..."
+    .replace(/(^|[.!?]["')]?\s+)Or,?\s+([a-z])/g, (m, pre, c) => pre + "Alternatively, " + c)
+    .replace(/\b(a)\s+(?=[aeio](?!ne\b|nce\b))/gi, (m, a) => a === "A" ? "An " : "an ")              // a idea -> an idea
+    .replace(/\b(an)\s+(?=(?:uni|use|usu|uti|eu|one\b|once\b))/gi, (m, a) => a === "An" ? "A " : "a ")  // an useful -> a useful
+    .replace(/\s+([,.;:!?])/g, "$1").replace(/([,;:])(?=[A-Za-z])/g, "$1 ")
+    .replace(/,\s*,/g, ",").replace(/\.\s*\./g, ".").replace(/ {2,}/g, " ")
+    .replace(/(^|[.!?]\s+)([a-z])/g, (m, p, c) => p + c.toUpperCase())
+    .trim();
+}
+
 function quickHumanize(text, genre) {
   const casual = GENRES[genre].contractions;
   const paras = text.split(/\n\s*\n/);
@@ -538,7 +552,7 @@ function quickHumanize(text, genre) {
     let sents = splitSentences(t);
     sents = sents.flatMap(s => {
       const w = s.split(" ");
-      if (w.length > 28) { const i = s.search(/, (?:and|but|which) /); if (i > 40) { const rest = s.slice(i + 2).replace(/^(and|but|which) /i, (m, c) => c.toLowerCase() === "which" ? "This " : (c[0].toUpperCase() + c.slice(1) + " ")); return [s.slice(0, i) + ".", rest[0].toUpperCase() + rest.slice(1)]; } }
+      if (w.length > 28) { const i = s.search(/, (?:and|which) (?!also\b)/); if (i > 40) { const rest = s.slice(i + 2).replace(/^(and|which) /i, (m, c) => c.toLowerCase() === "which" ? "This " : ""); if (words(rest).length >= 5) return [s.slice(0, i) + ".", rest[0].toUpperCase() + rest.slice(1)]; } }
       return [s];
     });
     sents = restructure(sents, casual);
@@ -547,7 +561,7 @@ function quickHumanize(text, genre) {
       const a = words(sents[i]).length, b = words(sents[i + 1]).length;
       if (a < 14 && b < 14 && a + b < 26 && i % 3 === 1 && !/^This\b/.test(sents[i]) && !/^This\b/.test(sents[i + 1]) && !/, and /.test(sents[i])) { sents.splice(i, 2, sents[i].replace(/\.$/, "") + ", and " + sents[i + 1][0].toLowerCase() + sents[i + 1].slice(1)); break; }
     }
-    return sents.map(s => s.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/\s{2,}/g, " ").replace(/ ,/g, ",")).join(" ");
+    return fixGrammarFinal(sents.map(s => s.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/\s{2,}/g, " ").replace(/ ,/g, ",")).join(" "));
   }).join("\n\n");
 }
 
@@ -639,18 +653,24 @@ async function loadGenerator(id, onStep) {
         onStep(`Downloading model ${Math.round(100 * l / t)}% (${Math.round(t / 1e6)} MB)…`); }
     };
     const webgpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
-    const tries = webgpu ? [{ device: "webgpu", dtype: "q4f16" }, { device: "webgpu", dtype: "q4" }, { device: "wasm", dtype: "q4" }] : [{ device: "wasm", dtype: "q4" }];
+    // q4f16 is the smallest file for GPUs; on CPU "q8" (model_quantized) is smaller than q4
+    const tries = webgpu ? [{ device: "webgpu", dtype: "q4f16" }, { device: "wasm", dtype: "q8" }] : [{ device: "wasm", dtype: "q8" }];
     let err;
     for (const opt of tries) {
       try { GEN.pipe = await T.pipeline("text-generation", id, { ...opt, progress_callback }); GEN.device = opt.device; return GEN.pipe; }
       catch (e) { err = e; console.warn("generator load failed", opt, e); }
     }
-    GEN.loading = null; throw new Error("Couldn't load the on-device model: " + (err && err.message || err));
+    GEN.loading = null;
+    const msg = String(err && err.message || err);
+    throw new Error(/fetch|network|load failed/i.test(msg)
+      ? "Couldn't download the on-device model (" + msg + "). The model files come from huggingface.co. A school or work network often blocks or cuts off large downloads from there. Try a home network, or open huggingface.co in a new tab to see if it loads."
+      : "Couldn't load the on-device model: " + msg);
   })();
   return GEN.loading;
 }
 
 const STYLE_RULES = [
+  "Use correct, standard grammar and punctuation. Do not start sentences with And, But, So or Or. No sentence fragments.",
   "Mix very short sentences (3-6 words) with longer ones. Never let every sentence be the same length.",
   "Do not use participle clauses after a comma (like \", enabling X\" or \", leading to Y\"). Use a separate sentence or a plain verb instead.",
   "Prefer verbs to abstract nouns: write \"we tested it\" rather than \"testing was conducted\", and \"implementing\" rather than \"the implementation of\".",
@@ -678,7 +698,15 @@ async function localHumanize(text, genre, onStep) {
     const gpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
     id = gpu ? "onnx-community/Qwen2.5-1.5B-Instruct" : "onnx-community/Qwen2.5-0.5B-Instruct";
   }
-  const gen = await loadGenerator(id, onStep);
+  let gen;
+  try { gen = await loadGenerator(id, onStep); }
+  catch (e) {
+    const small = "onnx-community/Qwen2.5-0.5B-Instruct";
+    if (id === small) throw e;
+    onStep("The large model failed, so trying the smaller one…");
+    GEN.id = null; GEN.loading = null;
+    gen = await loadGenerator(small, onStep);
+  }
   const rounds = +$("rounds").value, target = +$("target").value;
   const style = GENRES[genre].hint || "natural, everyday writing";
   let current = text, best = { text, score: (await fullAnalyze(text, genre)).overall };
