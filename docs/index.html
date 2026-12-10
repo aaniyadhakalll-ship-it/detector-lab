@@ -182,7 +182,7 @@
   <div class="legend"><span><i style="background:var(--red-soft);border:1px solid var(--red)"></i>Heatmap: the AI's #1 guess / likely flagged</span><span><i style="background:var(--amber-soft);border:1px solid var(--amber)"></i>in its top 10 / borderline</span><span id="lmStatus"></span><span>Detector scores are <b>estimates</b> modelled on each tool's published approach, not its real result.</span></div>
 </section>
 
-<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and Your text only leaves your device if you use Deep · API mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
+<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and your text only leaves your device if you use Deep · API mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
 </div>
 
 <!-- settings drawer -->
@@ -207,6 +207,9 @@
     <label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink)"><input type="checkbox" id="remember" style="width:auto"> Remember on this device</label>
     <label for="rounds">Max rewrite rounds</label>
     <select id="rounds"><option>2</option><option>3</option><option selected>5</option><option>8</option></select>
+    <label for="cands">Candidates per round</label>
+    <select id="cands"><option value="1">1 (fastest)</option><option value="2" selected>2</option><option value="3">3 (best results, slowest)</option></select>
+    <p class="hint">Writes several versions each round and keeps the one the detector rates most human, while checking that the meaning stayed the same.</p>
     <label for="target">Stop when the average estimate is at or below: <span id="targetVal">10</span>%</label>
     <input id="target" type="range" min="0" max="40" value="10" style="padding:0">
     <p class="hint">Lower targets take more rounds, and real detectors may still disagree.</p>
@@ -235,7 +238,7 @@ const DETECTORS = [
   { id:"copyleaks",   name:"Copyleaks",   how:"model fingerprints" },
 ];
 
-const AI_TELLS = ["delve","delves","delving","tapestry","testament to","in today's","ever-evolving","ever-changing","landscape","realm","navigate the","navigating the","it is important to note","it's important to note","it is worth noting","it's worth noting","furthermore","moreover","additionally","in conclusion","overall,","in summary","crucial","pivotal","multifaceted","nuanced","foster","fosters","fostering","leverage","leverages","leveraging","underscore","underscores","showcase","showcasing","seamless","seamlessly","robust","holistic","vibrant","intricate","embark","unlock","unleash","elevate","plays a crucial role","plays a vital role","a myriad of","whether you're","when it comes to","at the end of the day","serves as","stands as","game-changer","paradigm","transformative","hope this email finds you well","esteemed","proven track record","valuable addition","excited to share","journey","let's dive in","comprehensive guide","strike a balance","ushered in","profound","timeless","cutting-edge","unprecedented","fundamentally","onward and upward","don't hesitate to reach out","continued hard work","dynamic field","masterfully","elusive","harness the full potential","not without its challenges","it is crucial","growth mindset","perfect companion","elevate your","a range of","continues to shape","rich tapestry","both challenging and","incredibly rewarding","i am confident that","align with","aligns with"];
+const AI_TELLS = ["delve","delves","delving","tapestry","testament to","in today's","ever-evolving","ever-changing","landscape","realm","navigate the","navigating the","it is important to note","it's important to note","it is worth noting","it's worth noting","furthermore","moreover","additionally","in conclusion","overall,","in summary","crucial","pivotal","multifaceted","nuanced","foster","fosters","fostering","leverage","leverages","leveraging","underscore","underscores","showcase","showcasing","seamless","seamlessly","robust","holistic","vibrant","intricate","embark","unlock","unleash","elevate","plays a crucial role","plays a vital role","a myriad of","whether you're","when it comes to","at the end of the day","serves as","stands as","game-changer","paradigm","transformative","hope this email finds you well","esteemed","proven track record","valuable addition","excited to share","journey","let's dive in","comprehensive guide","strike a balance","ushered in","profound","timeless","cutting-edge","unprecedented","fundamentally","onward and upward","don't hesitate to reach out","continued hard work","dynamic field","masterfully","elusive","harness the full potential","not without its challenges","it is crucial","growth mindset","perfect companion","elevate your","a range of","continues to shape","rich tapestry","both challenging and","incredibly rewarding","i am confident that","align with","aligns with","camaraderie","palpable","unease","intricacies","showcases","showcased","underscored","underscoring","notably","insights","enhancing","exhibited","noteworthy","commendable","meticulous","meticulously","bolster","garner","amidst","realm of","interplay","nuances"];
 const GENERIC = ["enhance","ensure","various","significant","significantly","innovative","efficient","efficiency","valuable","essential","comprehensive","effective","effectively","dynamic","key","vital","optimize","utilize","facilitate","streamline","impactful","insights","meaningful","landscape","innovation","growth","potential","approach","framework","ultimately","overall","notably","enabling","empower"];
 const FINGERPRINTS = {
   ChatGPT:["delve","delve into","tapestry","testament to","in today's fast-paced","ever-evolving","it's important to note","it is important to note","in conclusion","game-changer","unlock the","unleash","embark on","navigate the complexities","in the realm of","plays a pivotal role","plays a crucial role","foster","elevate","seamlessly","dive into","bustling","beacon","the intricacies of","a myriad of","at its core"],
@@ -305,7 +308,11 @@ async function lmScore(text) {
     let mx = -Infinity; for (let v = 0; v < V; v++) if (L[off + v] > mx) mx = L[off + v];
     let se = 0, rank = 0;
     for (let v = 0; v < V; v++) { const x = L[off + v]; se += Math.exp(x - mx); if (x > tl) rank++; }
-    toks.push({ id: target, logp: tl - mx - Math.log(se), rank });
+    const lse = mx + Math.log(se);
+    // Fast-DetectGPT (Bao et al., ICLR 2024): expected log-prob and its variance under the model
+    let mu = 0, m2 = 0;
+    for (let v = 0; v < V; v++) { const lp = L[off + v] - lse; if (lp < -30) continue; const pr = Math.exp(lp); mu += pr * lp; m2 += pr * lp * lp; }
+    toks.push({ id: target, logp: tl - lse, rank, mu, vr: Math.max(m2 - mu * mu, 1e-6) });
   }
   // group tokens into sentences using decoded text
   const sentGroups = [[]];
@@ -318,8 +325,11 @@ async function lmScore(text) {
   const ppl = g => Math.exp(-mean(g.map(x => x.logp)));
   const top10 = g => g.filter(x => x.rank < 10).length / g.length;
   const sentPpl = groups.map(ppl);
+  // curvature: how much more likely the actual words are than the model's typical choice, in std units
+  const curv = toks.reduce((a, t) => a + t.logp - t.mu, 0) / Math.sqrt(toks.reduce((a, t) => a + t.vr, 0));
+  const curvNorm = curv / Math.sqrt(toks.length / 100);   // length-normalised to a 100-token passage
   const r = {
-    ppl: ppl(toks), top10: top10(toks),
+    curv, curvNorm, ppl: ppl(toks), top10: top10(toks),
     top1: toks.filter(x => x.rank < 1).length / toks.length,
     sentPplCV: sentPpl.length > 1 ? sd(sentPpl) / mean(sentPpl) : 0.5,
     sentTop10: groups.map(top10), sentText: groups.map(g => g.map(x => x.str).join("").trim()), toks,
@@ -367,6 +377,15 @@ function analyze(text, genre, lm = null) {
   const F = clamp(Math.max(...Object.values(models).map(x => x.rate)) / 15);
   const P = paras.length > 1 ? 1 - sq(paraSd, 15, 6) : .5;
   const C = p && p.contr < .2 ? 0 : 1 - sq(contr, p ? .5 * p.contr : 1, .4);
+  const per100 = x => 100 * x / n;
+  const participial = per100((text.match(/,\s+(?:\w+ly\s+)?(?!during|according|including|regarding|concerning|nothing|something|anything|everything)[a-z]+ing\b/gi) || []).length
+                        + sents.filter(s => /^(?!During|According|Regarding|Nothing|Something|Everything|Anything)[A-Z][a-z]+ing\b[^,]{0,60},/.test(s)).length);
+  const NOM_SKIP = /^(?:government|moment|comment|environment|department|apartment|attention|question|position|condition|community|university|business|education|information|nation|station|section|mention|million|opinion|religion)s?$/;
+  const nominal = per100(toks.filter(w => w.length >= 7 && /(?:tion|sion|ment|ness|ity|ance|ence)s?$/.test(w) && !NOM_SKIP.test(w)).length);
+  const passive = per100((text.match(/\b(?:is|are|was|were|be|been|being)\s+(?:\w+ly\s+)?\w+(?:ed|en)\b(?!\s+by\b)/gi) || []).length);
+  const nomMid = p ? (p.contr < .2 ? 7.5 : 4.5) : 5;
+  const Gr = clamp(.5 * sq(participial, 1.0, .35) + .35 * sq(nominal, nomMid, 1.2) + .15 * (1 - sq(passive, .6, .25)));
+
   // AI rarely writes very short (<9 words) or very long (>30 words) sentences
   const E = sents.length >= 3 ? clamp((Math.min(...lens) >= 9 ? .6 : Math.min(...lens) >= 6 ? .25 : 0) + (Math.max(...lens) <= 30 ? .4 : 0)) : .5;
   let flagged = sentScores.filter(x => x >= .45).length / Math.max(sentScores.length, 1);
@@ -374,26 +393,27 @@ function analyze(text, genre, lm = null) {
   // language-model signals (1 = AI-like)
   let M = null;
   if (lm) {
-    const pred = sq(lm.top10, .66, .04);                         // share of words in GPT-2's top-10 guesses
+    const pred = sq(lm.top10, .66, .04);                         // GLTR: share of words in GPT-2's top-10 guesses
     const low = 1 - sq(Math.log(lm.ppl), Math.log(38), .22);      // low perplexity
     const flat = 1 - sq(lm.sentPplCV, .45, .1);                    // perplexity barely changes sentence to sentence
-    M = clamp(.5 * pred + .3 * low + .2 * flat);
+    const fd = sq(lm.curvNorm, 1.0, .45);                          // Fast-DetectGPT curvature (strongest single signal)
+    M = clamp(.4 * fd + .3 * pred + .2 * low + .1 * flat);
     const lmFlag = lm.sentTop10.filter(x => x >= .68).length / Math.max(lm.sentTop10.length, 1);
     flagged = Math.max(flagged, lmFlag);
   }
 
   const est = M === null ? {
-    gptzero:     .35 * B + .2 * G + .15 * T + .1 * P + .2 * E,
-    turnitin:    .35 * flagged + .25 * T + .1 * S + .1 * B + .2 * E,
-    originality: Math.pow(clamp(.3 * T + .25 * B + .15 * G + .1 * F + .2 * E), .7),
-    zerogpt:     .5 * flagged + .25 * B + .1 * C + .15 * E,
-    copyleaks:   .4 * F + .25 * T + .1 * S + .1 * G + .15 * E,
+    gptzero:     .3 * B + .15 * G + .15 * T + .05 * P + .2 * E + .15 * Gr,
+    turnitin:    .3 * flagged + .2 * T + .1 * S + .1 * B + .15 * E + .15 * Gr,
+    originality: Math.pow(clamp(.25 * T + .2 * B + .15 * G + .1 * F + .15 * E + .15 * Gr), .7),
+    zerogpt:     .45 * flagged + .2 * B + .1 * C + .15 * E + .1 * Gr,
+    copyleaks:   .35 * F + .25 * T + .1 * S + .1 * G + .1 * E + .1 * Gr,
   } : {
-    gptzero:     .65 * M + .15 * B + .1 * E + .1 * T,
-    turnitin:    .5 * M + .2 * flagged + .15 * T + .15 * E,
-    originality: Math.pow(clamp(.6 * M + .15 * T + .15 * B + .1 * E), .7),
-    zerogpt:     .45 * M + .35 * flagged + .2 * B,
-    copyleaks:   .5 * M + .3 * F + .2 * T,
+    gptzero:     .65 * M + .1 * B + .1 * E + .05 * T + .1 * Gr,
+    turnitin:    .5 * M + .15 * flagged + .1 * T + .1 * E + .15 * Gr,
+    originality: Math.pow(clamp(.6 * M + .1 * T + .1 * B + .1 * E + .1 * Gr), .7),
+    zerogpt:     .45 * M + .3 * flagged + .15 * B + .1 * Gr,
+    copyleaks:   .45 * M + .25 * F + .15 * T + .15 * Gr,
   };
   for (const k in est) est[k] = Math.round(100 * clamp(est[k]));
   const overall = Math.round(mean(Object.values(est)));
@@ -412,14 +432,17 @@ function analyze(text, genre, lm = null) {
   if (p && p.contr < .2 && contr > 1) tips.push("This style rarely uses contractions. Write them out.");
   if (E >= .9 && sents.length >= 3) tips.push(`Every sentence is between ${Math.min(...lens)} and ${Math.max(...lens)} words long. Human writing usually has some very short sentences and some long, rambling ones.`);
   if (lm && lm.top10 > .66) tips.push(`${Math.round(lm.top10 * 100)}% of the words are exactly what an AI model would predict next. Swap in less obvious word choices, specific details, names, numbers or personal asides.`);
+  if (participial > 1.0) tips.push(`Lots of "…, <i>-ing</i>" clauses (like ", enabling growth"). AI uses these 2–5× more than people (Reinhart et al., 2025). Turn them into separate sentences or plain verbs.`);
+  if (nominal > nomMid + 2) tips.push("Noun-heavy phrasing (implementation, development, utilization…). AI uses 1.5–2× more of these. Prefer verbs, like \"we implemented\" instead of \"the implementation of\".");
+  if (lm && lm.curvNorm > 1.4) tips.push("The word choices match exactly what an AI model would pick in each spot (Fast-DetectGPT signal). Real rewording is needed, not just swapping a few words.");
   if (punct < 2) tips.push("Punctuation is very plain. An occasional dash, colon, parenthesis or question helps.");
 
-  return { n: toks.length, sents, sentScores, est, overall, tips, lm, closest: closest[1].rate ? closest[0] : null };
+  return { n: toks.length, sents, sentScores, est, overall, tips, lm, feats: { participial, nominal, passive, Gr }, closest: closest[1].rate ? closest[0] : null };
 }
 
 /* ======================================================= quick humanizer (free, local) */
 const SWAPS = [
-  [/\bin today's (?:rapidly )?(?:ever-)?(?:evolving|changing|fast-paced|digital|modern) (?:landscape|world|era|age),?\s*/gi, "These days, "],
+  [/\bin today's (?:rapidly |constantly |ever-)?(?:evolving |changing |fast-paced |digital |modern |interconnected )+(?:landscape|world|era|age|environment),?\s*/gi, "These days, "],
   [/\bin today's world,?\s*/gi, "Today, "],
   [/\bit(?: is|'s) (?:important|worth|crucial) to (?:note|noting|mention|remember) that\s*/gi, ""],
   [/\bit(?: is|'s) worth noting that\s*/gi, ""],
@@ -450,6 +473,25 @@ const PLAIN = [
 ];
 const SUBJ = "(?:we|they|I|he|she|it|you|the team|our team)";
 
+// research-based fixes: participial clauses -> short sentences, nominalizations -> verbs
+const ING = { enabling:"enables", allowing:"allows", making:"makes", leading:"leads", providing:"provides", creating:"creates",
+  helping:"helps", ensuring:"guarantees", highlighting:"shows", offering:"offers", resulting:"results", reflecting:"reflects",
+  giving:"gives", reducing:"cuts", improving:"improves", driving:"drives", shaping:"shapes", fostering:"encourages",
+  showcasing:"shows", underscoring:"shows", demonstrating:"shows", paving:"paves", contributing:"adds", supporting:"supports" };
+const NOMS = [
+  [/\bthe implementation of\b/gi, "implementing"], [/\bthe development of\b/gi, "developing"], [/\bthe creation of\b/gi, "creating"],
+  [/\bthe improvement of\b/gi, "improving"], [/\bthe utilization of\b/gi, "using"], [/\bthe optimization of\b/gi, "optimizing"],
+  [/\bthe identification of\b/gi, "finding"], [/\bthe evaluation of\b/gi, "evaluating"], [/\bthe establishment of\b/gi, "setting up"],
+  [/\bmake (?:a|the) decision\b/gi, "decide"], [/\bconduct(?:ed)? an? (?:analysis|investigation) of\b/gi, m => /ed/i.test(m) ? "analyzed" : "analyze"],
+  [/\bprovide(s)? (?:an? )?(?:explanation|description) of\b/gi, (m, s) => s ? "explains" : "explain"], [/\bhave an impact on\b/gi, "affect"], [/\bhas an impact on\b/gi, "affects"],
+];
+function fixGrammar(t) {
+  for (const [re, r] of NOMS) t = t.replace(re, r);
+  // "..., enabling X." -> "... This enables X."  (participial clause -> short sentence)
+  return t.replace(new RegExp(",\\s+(" + Object.keys(ING).join("|") + ")\\s+([^.;!?]{3,90})([.!?])", "gi"),
+    (m, v, rest, end) => `. This ${ING[v.toLowerCase()]} ${rest}${end}`);
+}
+
 // sentence-level restructuring: flip leading clauses, merge "X. We also Y."
 function restructure(sents, casual) {
   const out = [];
@@ -463,10 +505,10 @@ function restructure(sents, casual) {
       continue;
     }
     // "Once X, we Y."  ->  "We Y once X."  (every other one, to vary openings)
-    const f = s.match(new RegExp("^(Once|After|Before|When|While|Until) ([^,]{6,90}), (" + SUBJ + ") ([^,]+)\\.$", "i"));
-    if (f && flipped++ % 2 === 0) s = f[3][0].toUpperCase() + f[3].slice(1) + " " + f[4] + " " + f[1].toLowerCase() + " " + f[2] + ".";
+    const f = s.match(new RegExp("^(Once|After|Before|When|Until) ([^,]{6,90}), (we|I|the team|our team) ([^,]+)\\.$", "i"));
+    if (f && !/\balso\b/i.test(f[4]) && flipped++ % 2 === 0) s = f[3][0].toUpperCase() + f[3].slice(1) + " " + f[4] + " " + f[1].toLowerCase() + " " + f[2] + ".";
     // "During X, we Y." -> "We Y during X."
-    const d = s.match(new RegExp("^(During|Throughout) ([^,]{4,40}), (" + SUBJ + ") ([^,]+)\\.$", "i"));
+    const d = s.match(new RegExp("^(During|Throughout) ([^,]{4,40}), (we|I|the team|our team) ([^,]+)\\.$", "i"));
     if (d && flipped++ % 2 === 0) s = d[3][0].toUpperCase() + d[3].slice(1) + " " + d[4] + " " + d[1].toLowerCase() + " " + d[2] + ".";
     out.push(s);
   }
@@ -487,6 +529,7 @@ function quickHumanize(text, genre) {
     if (casual === false) t = t.replace(/\bdon't\b/gi, "do not").replace(/\bdoesn't\b/gi, "does not").replace(/\bcan't\b/gi, "cannot")
       .replace(/\bwon't\b/gi, "will not").replace(/\bisn't\b/gi, "is not").replace(/\baren't\b/gi, "are not").replace(/\bit's\b/gi, "it is");
     t = t.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/([.!?]["')]?\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    t = fixGrammar(t);
     if (casual !== false) for (const [re, r2] of PLAIN) t = t.replace(re, r2);
     if (casual !== false) t = t.replace(/\bhad not\b/gi, "hadn't").replace(/\bhave not\b/gi, "haven't").replace(/\bwas not\b/gi, "wasn't").replace(/\bwere not\b/gi, "weren't");
     // vary rhythm: split a long sentence at ", and" / ", which"
@@ -500,7 +543,7 @@ function quickHumanize(text, genre) {
     // merge two short adjacent sentences once, to break uniformity
     for (let i = 0; i < sents.length - 1; i++) {
       const a = words(sents[i]).length, b = words(sents[i + 1]).length;
-      if (a < 14 && b < 14 && a + b < 26 && i % 3 === 1) { sents.splice(i, 2, sents[i].replace(/\.$/, "") + ", and " + sents[i + 1][0].toLowerCase() + sents[i + 1].slice(1)); break; }
+      if (a < 14 && b < 14 && a + b < 26 && i % 3 === 1 && !/^This\b/.test(sents[i]) && !/^This\b/.test(sents[i + 1]) && !/, and /.test(sents[i])) { sents.splice(i, 2, sents[i].replace(/\.$/, "") + ", and " + sents[i + 1][0].toLowerCase() + sents[i + 1].slice(1)); break; }
     }
     return sents.map(s => s.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/\s{2,}/g, " ").replace(/ ,/g, ",")).join(" ");
   }).join("\n\n");
@@ -548,20 +591,27 @@ async function deepHumanize(text, genre, onStep) {
       "Problems in the current draft to fix:\n" + (a.tips.length ? a.tips.map(t => "- " + t.replace(/<[^>]+>/g, "")).join("\n") : "- Make it read more naturally."),
       a.lm && a.lm.sentText.length ? "These sentences are the most predictable, so rewrite them most heavily, with less obvious word choices and more specific details:\n" +
         a.lm.sentText.map((s, i) => [a.lm.sentTop10[i], s]).sort((x, y) => y[0] - x[0]).slice(0, 3).map(([, s]) => "- " + s).join("\n") : "",
-      "Vary sentence length a lot: include at least one very short sentence (under 6 words) and one long one (over 30 words). Avoid formal transitions at the start of sentences. Prefer concrete, specific wording over generic phrasing.",
+      "Style rules (from research on how AI and human writing differ):\n" + STYLE_RULES.map(s => "- " + s).join("\n"),
       `Never use these words or phrases: ${banned}.`,
       `<draft>\n${current}\n</draft>`,
     ].filter(Boolean).join("\n\n");
-    let draft = await callLLM(provider, model, key, prompt, Math.min(.7 + .1 * r, 1));
-    if (voice && copied(draft, voice)) continue;
+    const N = +$("cands").value; let pick = null;
+    for (let c = 0; c < N; c++) {
+      if (N > 1) onStep(`Round ${r}/${rounds}: candidate ${c + 1}/${N}…`);
+      const d = quickHumanize(await callLLM(provider, model, key, prompt, Math.min(.75 + .1 * r + .05 * c, 1)), genre);
+      if ((voice && copied(d, voice)) || !keepsMeaning(text, d)) continue;
+      const sc = (await fullAnalyze(d, genre)).overall;
+      if (!pick || sc < pick.s) pick = { d, s: sc };
+    }
+    if (!pick) continue;
+    const draft = pick.d;
     current = draft;
-    const s = (await fullAnalyze(draft, genre)).overall;
+    const s = pick.s;
     if (s < best.score) best = { text: draft, score: s };
     onStep(`Round ${r}: ${s}%`);
     if (s <= target) break;
   }
-  const polished = quickHumanize(best.text, genre);
-  return (await fullAnalyze(polished, genre)).overall <= best.score ? polished : best.text;
+  return best.text;
 }
 
 async function fullAnalyze(text, genre) {
@@ -598,6 +648,23 @@ async function loadGenerator(id, onStep) {
   return GEN.loading;
 }
 
+const STYLE_RULES = [
+  "Mix very short sentences (3-6 words) with longer ones. Never let every sentence be the same length.",
+  "Do not use participle clauses after a comma (like \", enabling X\" or \", leading to Y\"). Use a separate sentence or a plain verb instead.",
+  "Prefer verbs to abstract nouns: write \"we tested it\" rather than \"testing was conducted\", and \"implementing\" rather than \"the implementation of\".",
+  "A plain passive sentence now and then is fine (\"the bug was fixed\").",
+  "Use concrete, specific words. Avoid generic polish and summary sentences at the end.",
+  "Don't start sentences with transition words (Furthermore, Moreover, Additionally, Overall, Ultimately).",
+];
+// meaning check: share of the original's content words that survive the rewrite
+const STOP = new Set("the a an and or but of to in on at for with by from as is are was were be been it its this that these those we our you your they their he she his her i my me not no so than then there here have has had do does did can could would should will just also very more most".split(" "));
+const contentWords = t => new Set(words(t).filter(w => w.length > 3 && !STOP.has(w)));
+function keepsMeaning(orig, draft) {
+  const a = contentWords(orig), b = contentWords(draft); if (!a.size) return true;
+  let k = 0; for (const w of a) if (b.has(w) || b.has(w.replace(/s$/, "")) || b.has(w + "s")) k++;
+  const n0 = words(orig).length, n1 = words(draft).length;
+  return k / a.size >= .4 && n1 >= n0 * .55 && n1 <= n0 * 1.7;
+}
 const SHORT_BAN = "furthermore, moreover, additionally, in conclusion, overall, delve, crucial, pivotal, vital, landscape, foster, leverage, robust, seamless, ensure, enhance, significant, comprehensive, it is important to note";
 function cleanGen(s) {
   return s.replace(/^\s*(?:here(?:'s| is)[^\n:]*:|sure[^\n]*:|rewritten[^\n]*:)\s*/i, "").replace(/^["“](.*)["”]$/s, "$1").replace(/\n*(?:note|i (?:have|kept|changed))[^\n]*$/i, "").trim();
@@ -621,17 +688,23 @@ async function localHumanize(text, genre, onStep) {
         { role: "system", content: "You rewrite text so it sounds like a real person wrote it. You keep every fact and never add new information. You reply with only the rewritten text." },
         { role: "user", content:
           `Rewrite this paragraph in the style of ${style}.\n` +
-          `- Mix very short sentences (3-6 words) with longer ones.\n- Use plain, specific words instead of generic ones.\n- Don't start sentences with transition words.\n- Never use: ${SHORT_BAN}.\n` +
+          STYLE_RULES.map(s => "- " + s).join("\n") + `\n- Never use: ${SHORT_BAN}.\n` +
           (worst.length ? `- These sentences sound most robotic, so change them the most: ${worst.map(s => `"${s}"`).join(" ")}\n` : "") +
           `\nParagraph:\n${paras[i]}` },
       ];
-      const out = await gen(msgs, { max_new_tokens: Math.min(1024, Math.round(n * 2.2) + 40), do_sample: true, temperature: Math.min(.7 + .1 * r, 1.1), top_p: .92, repetition_penalty: 1.1 });
-      let txt = cleanGen(out[0].generated_text.at(-1).content);
-      const m = words(txt).length;
-      if (m < n * .5 || m > n * 1.8) txt = paras[i];   // reject drafts that drop or invent too much
-      outParas.push(txt);
+      // best-of-N: write several candidates, keep the one the detector rates most human that still keeps the meaning
+      const N = +$("cands").value; let pick = { txt: paras[i], s: Infinity };
+      for (let c = 0; c < N; c++) {
+        if (N > 1) onStep(`Round ${r}/${rounds}: ${paras.length > 1 ? `paragraph ${i + 1}/${paras.length}, ` : ""}candidate ${c + 1}/${N}${GEN.device === "wasm" ? " (CPU, slow)" : ""}…`);
+        const out = await gen(msgs, { max_new_tokens: Math.min(1024, Math.round(n * 2.2) + 40), do_sample: true, temperature: Math.min(.75 + .1 * r + .05 * c, 1.15), top_p: .92, repetition_penalty: 1.1 });
+        const txt = quickHumanize(cleanGen(out[0].generated_text.at(-1).content), genre);
+        if (!keepsMeaning(paras[i], txt)) continue;
+        const s = (await fullAnalyze(txt, genre)).overall;
+        if (s < pick.s) pick = { txt, s };
+      }
+      outParas.push(pick.txt);
     }
-    current = quickHumanize(outParas.join("\n\n"), genre);
+    current = outParas.join("\n\n");
     const s = (await fullAnalyze(current, genre)).overall;
     if (s < best.score) best = { text: current, score: s };
     onStep(`Round ${r}: ${s}%`);
