@@ -3,293 +3,535 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>golden hour</title>
+<title>Detector Lab: humanize text and estimate AI-detector scores</title>
+<meta name="description" content="Paste text, see estimated AI-detector scores, and get a more natural, human-sounding version.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&family=Jost:wght@300;400;500&family=Chakra+Petch:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE: a night drive through the city: real, moody, glamorous.
-   IDEA: a car dashboard at night, with the skyline outside the windshield.
-   PICTURE: a real night skyline photo under a dark gradient, and a gold speedometer as the timer.
-   COLOUR and TYPE: black, champagne gold, a touch of tail-light red. Cormorant italic, Jost, Chakra Petch for the dash numbers.
-   LAYOUT: one tinted-glass card centred over the photo: gauge, prompt, input. Results are a lap sheet. */
-:root{color-scheme:dark;--ink:#f3e7d3;--soft:#b8a88f;--gold:#d8b46a;--gold2:#f5dea6;--red:#ff4d4d;
- --glass:rgba(12,10,9,.58);--line:rgba(216,180,106,.28)}
-*{box-sizing:border-box;min-width:0}
-html,body{min-height:100%;margin:0}
-body{color:var(--ink);font:16px/1.55 Jost,"Avenir Next",system-ui,sans-serif;overflow-x:clip;background:#070605}
-.bg{position:fixed;inset:0;z-index:-1;background:
- linear-gradient(180deg,rgba(5,4,4,.92) 0%,rgba(8,6,5,.55) 30%,rgba(10,7,5,.35) 55%,rgba(5,4,3,.9) 100%),
- radial-gradient(90% 60% at 50% 100%,rgba(200,140,60,.18),transparent 70%),
- url("city.jpg") center 62%/cover no-repeat;filter:saturate(1.05)}
-.stripe{height:6px;background:linear-gradient(180deg,var(--gold) 0 2px,transparent 2px 4px,var(--gold) 4px 6px);opacity:.75}
-.wrap{max-width:820px;margin:0 auto;padding:clamp(18px,3vw,34px) max(4vw,14px) 40px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.logo{font:italic 500 clamp(30px,5vw,44px)/1.05 "Cormorant Garamond",Georgia,serif;margin:0;
- background:linear-gradient(100deg,#b9893a,var(--gold2) 45%,#c99a4c 75%,var(--gold2));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 30px rgba(245,222,166,.15)}
-.hud{display:flex;gap:16px;font:500 14px "Chakra Petch",monospace;letter-spacing:.04em;color:var(--soft)}
-.hud b{color:var(--gold2);font-weight:500}
-.card{margin-top:clamp(16px,3vw,30px);background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:clamp(20px,4vw,38px);
- backdrop-filter:blur(14px) saturate(1.1);-webkit-backdrop-filter:blur(14px) saturate(1.1);box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(245,222,166,.12);text-align:center}
-.gauge{width:min(260px,70vw);margin:0 auto 4px;display:block}
-.gauge .tk{stroke:rgba(243,231,211,.55)}.gauge .tk.red{stroke:var(--red)}
-.gauge text{font:500 11px "Chakra Petch",monospace;fill:var(--soft)}
-.gauge .read{font:500 30px "Chakra Petch",monospace;fill:var(--ink)}
-.gauge .unit{font:400 10px "Chakra Petch",monospace;fill:var(--soft);letter-spacing:.2em}
-#needle{transition:transform .12s linear;transform-origin:130px 130px}
-.gauge.low .read{fill:var(--red)}
-.cat{display:inline-block;margin-top:2px;font:500 12px "Chakra Petch",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);border:1px solid var(--line);border-radius:99px;padding:4px 12px}
-h2.prompt{font:italic 500 clamp(32px,6vw,50px)/1.05 "Cormorant Garamond",Georgia,serif;margin:14px auto 22px;max-width:16ch;text-wrap:balance;text-shadow:0 2px 20px rgba(0,0,0,.6)}
-form{display:flex;gap:10px;max-width:560px;margin:0 auto;flex-wrap:wrap;justify-content:center}
-input[type=text]{flex:1 1 250px;font:16px Jost,sans-serif;color:var(--ink);background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:14px;padding:14px 18px;min-height:52px;outline:none;transition:border-color .2s,box-shadow .2s}
-input[type=text]::placeholder{color:#7d705f}
-input[type=text]:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(216,180,106,.16)}
-input.shake{animation:shake .4s}
-@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
-button{font:500 15px Jost,sans-serif;min-height:50px;padding:0 24px;border-radius:14px;cursor:pointer;border:1px solid var(--line);color:var(--ink);background:rgba(0,0,0,.35);transition:transform .15s,border-color .2s}
-button:hover{transform:translateY(-1px);border-color:var(--gold)}button:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
-button.gold{border:0;color:#221608;background:linear-gradient(135deg,#a97a2e,#f3d79a 45%,#c3923f 75%,#f6e2b0);box-shadow:0 8px 26px rgba(216,180,106,.22)}
-.msg{min-height:26px;margin:12px 0 0;color:#ff8a8a;font-size:15px}
-.reveal{max-width:540px;margin:0 auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0}
-.tier{font:italic 500 38px/1.05 "Cormorant Garamond",serif;margin:0 0 4px}
-.pts{font:500 14px "Chakra Petch",monospace;letter-spacing:.06em;color:var(--soft)}
-.ya{margin:10px 0 0;font-size:17px}
-.alts{margin:14px 0 0;color:var(--soft);font-size:14px}
-.alts span{display:inline-block;margin:6px 4px 0;padding:4px 12px;border-radius:99px;border:1px solid var(--line);color:var(--ink);background:rgba(0,0,0,.3)}
-.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
-.intro{max-width:500px;margin:6px auto 0;color:#d9ccb7;font-size:17px}
-.legend{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;max-width:640px;margin:24px auto 0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--line)}
-.legend div{background:rgba(10,8,7,.7);padding:12px 6px;font-size:13px;color:var(--soft)}
-.legend b{display:block;font:500 22px/1.1 "Chakra Petch",monospace}
-.bars{display:flex;gap:3px;justify-content:center;margin-top:7px}.pts .bars{display:inline-flex;margin:0 0 0 8px;vertical-align:middle}
-.bars i{width:14px;height:5px;border-radius:2px;background:rgba(243,231,211,.15);display:block}
-.bars i.on{background:currentColor}
-.scale{display:flex;justify-content:space-between;max-width:640px;margin:8px auto 0;font:500 11px "Chakra Petch",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
-.scale span:first-child::before{content:"← "}.scale span:last-child::after{content:" →"}
-.stats{display:flex;gap:28px;justify-content:center;margin-top:22px;color:var(--soft);font-size:13px;flex-wrap:wrap}
-.stats b{display:block;font:500 26px/1.1 "Chakra Petch",monospace;color:var(--ink)}
-.toggle{display:inline-flex;align-items:center;gap:10px;margin-top:16px;color:var(--soft);font-size:14px;cursor:pointer;min-height:44px}
-.toggle input{width:18px;height:18px;accent-color:#c99a4c}
-.big{font:500 clamp(64px,14vw,100px)/1 "Chakra Petch",monospace;margin:0;color:var(--gold2);text-shadow:0 0 40px rgba(245,222,166,.25)}
-.big small{font-size:.3em;color:var(--soft)}
-.rank{font:italic 500 30px/1.1 "Cormorant Garamond",serif;margin:6px 0 0}
-ol.tracks{list-style:none;padding:0;margin:22px auto 0;max-width:600px;text-align:left;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:rgba(0,0,0,.3)}
-ol.tracks li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:baseline;padding:12px 16px;border-top:1px solid var(--line)}
-ol.tracks li:first-child{border-top:0}
-.tn{white-space:nowrap;font:500 12px "Chakra Petch",monospace;color:var(--gold);letter-spacing:.06em}
-.tq{font-size:13px;color:var(--soft)}.ta{font-size:16px}
-.tp{font:500 13px "Chakra Petch",monospace;white-space:nowrap;text-align:right}
-.tp em{display:block;font:italic 16px "Cormorant Garamond",serif}
-.t0{color:#cfc3b0}.t1{color:#9fc1ff}.t2{color:#ffb070}.t3{color:var(--gold)}.t4{color:var(--gold2);text-shadow:0 0 14px rgba(245,222,166,.5)}
-.miss{color:var(--soft);opacity:.7}
-.foot{text-align:center;color:#9c8f7b;font-size:13px;margin-top:26px;text-shadow:0 1px 8px #000}
-.hide{display:none!important}
-@media(max-width:600px){.legend{grid-template-columns:repeat(2,minmax(0,1fr))}.legend div:last-child{grid-column:span 2}.hud{gap:12px}
- ol.tracks li{grid-template-columns:46px minmax(0,1fr) auto;padding:11px 12px}}
-@media(prefers-reduced-motion:reduce){#needle{transition:none}input.shake{animation:none}}
+  :root {
+    --bg:#f4f0e8; --card:#fffdf9; --ink:#1f1d1a; --muted:#706a60; --line:#e4dccf; --field:#faf7f1;
+    --green:#2f6b57; --green-soft:#e2eee8; --amber:#b9871f; --amber-soft:#f6ecd3; --red:#c0573a; --red-soft:#f8e2d9;
+    --radius:18px; --shadow:0 1px 2px rgba(40,30,10,.04), 0 10px 30px rgba(40,30,10,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141311; --card:#1d1c19; --ink:#ede8e0; --muted:#a29c91; --line:#33302b; --field:#181715;
+      --green:#7dbda4; --green-soft:#1f302a; --amber:#e3b95c; --amber-soft:#352d1c; --red:#e98c6a; --red-soft:#3a251e; --shadow:none; }
+  }
+  * { box-sizing:border-box; }
+  html { accent-color:var(--green); }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1,h2 { font-family:Fraunces, Georgia, serif; font-weight:600; letter-spacing:-.01em; margin:0; }
+  .wrap { max-width:1240px; margin:0 auto; padding:0 20px; }
+  button { font:inherit; }
+
+  /* header */
+  header { display:flex; align-items:center; gap:14px; padding:22px 0 8px; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:600; }
+  .logo i { width:12px; height:12px; border-radius:50%; background:var(--green); display:inline-block; }
+  header nav { margin-left:auto; display:flex; gap:8px; }
+  .pill-link { color:var(--muted); text-decoration:none; border:1px solid var(--line); border-radius:999px; padding:6px 14px; font-size:13px; background:transparent; cursor:pointer; }
+  .pill-link:hover { color:var(--ink); border-color:var(--muted); }
+  .hero { padding:18px 0 22px; }
+  .hero h1 { font-size:clamp(28px,4vw,42px); line-height:1.1; }
+  .hero p { color:var(--muted); margin:8px 0 0; max-width:70ch; }
+
+  /* toolbar */
+  .toolbar { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin-bottom:16px; }
+  .group { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .group > span { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  .seg { display:inline-flex; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:3px; }
+  .seg button { border:0; background:transparent; color:var(--muted); padding:6px 14px; border-radius:999px; cursor:pointer; font-weight:500; font-size:14px; }
+  .seg button[aria-pressed="true"] { background:var(--ink); color:var(--card); }
+
+  /* panes */
+  .panes { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:900px) { .panes { grid-template-columns:1fr; } }
+  .pane { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); display:flex; flex-direction:column; min-width:0; }
+  .pane-head { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .pane-head h2 { font-size:18px; }
+  .pane-head .right { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .tab { border:0; background:transparent; color:var(--muted); font-size:13px; font-weight:500; padding:4px 10px; border-radius:8px; cursor:pointer; }
+  .tab[aria-pressed="true"] { background:var(--field); color:var(--ink); }
+  .editor { position:relative; flex:1; }
+  textarea { width:100%; height:330px; resize:vertical; border:0; padding:18px; background:transparent; color:var(--ink); font:inherit; line-height:1.75; display:block; }
+  textarea:focus { outline:none; }
+  .view { height:330px; overflow:auto; padding:18px; line-height:1.75; white-space:pre-wrap; }
+  .empty { color:var(--muted); display:flex; height:100%; align-items:center; justify-content:center; text-align:center; flex-direction:column; gap:8px; }
+  .s-lo { background:transparent; }
+  .s-mid { background:var(--amber-soft); border-radius:4px; }
+  .s-hi { background:var(--red-soft); border-radius:4px; }
+  .pane-foot { display:flex; align-items:center; gap:10px; padding:12px 18px; border-top:1px solid var(--line); }
+  .count { color:var(--muted); font-size:13px; }
+  .btn { border:0; border-radius:12px; padding:11px 20px; font-weight:600; cursor:pointer; background:var(--green); color:#fff; white-space:nowrap; transition:.15s; }
+  .btn:hover { filter:brightness(1.08); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); font-weight:500; padding:8px 14px; }
+  .btn.big { padding:12px 26px; font-size:15px; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid rgba(255,255,255,.4); border-top-color:#fff; border-radius:50%; animation:r .8s linear infinite; vertical-align:-2px; margin-right:8px; }
+  @keyframes r { to { transform:rotate(360deg); } }
+
+  /* detector panel */
+  .det { padding:16px 18px 18px; border-top:1px solid var(--line); }
+  .det-head { display:flex; align-items:center; gap:14px; margin-bottom:12px; }
+  .overall { display:flex; align-items:center; gap:12px; }
+  .ring { width:58px; height:58px; }
+  .overall b { font:600 13px Inter, sans-serif; display:block; }
+  .overall small { color:var(--muted); font-size:12px; }
+  .badge { font-size:11px; font-weight:600; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:2px 8px; margin-left:auto; cursor:help; }
+  .rows { display:grid; gap:9px; }
+  .rowd { display:grid; grid-template-columns:150px 1fr 54px; gap:12px; align-items:center; font-size:14px; }
+  .rowd .name { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rowd .name small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
+  .track { height:9px; background:var(--field); border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .track span { display:block; height:100%; border-radius:999px; transition:width .7s ease, background .3s; }
+  .pct { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+  .delta { font-size:11px; font-weight:600; display:block; text-align:right; }
+  .placeholder { color:var(--muted); font-size:14px; padding:6px 0; }
+
+  /* tips */
+  .tips { margin-top:18px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px 20px; box-shadow:var(--shadow); }
+  .tips h2 { font-size:17px; margin-bottom:8px; }
+  .tips ul { margin:0; padding-left:18px; }
+  .tips li { margin:3px 0; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-top:10px; flex-wrap:wrap; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:5px; }
+
+  /* settings drawer */
+  .drawer { position:fixed; inset:0; background:rgba(0,0,0,.3); display:none; z-index:10; }
+  .drawer.open { display:block; }
+  .drawer .panel { position:absolute; right:0; top:0; bottom:0; width:min(420px,100%); background:var(--card); padding:24px; overflow:auto; border-left:1px solid var(--line); }
+  .panel h2 { font-size:20px; margin-bottom:6px; }
+  .panel label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin:16px 0 6px; }
+  .panel input, .panel select, .panel textarea { width:100%; font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .panel textarea { height:120px; }
+  .hint { font-size:13px; color:var(--muted); }
+  .err { color:var(--red); font-size:13px; padding:0 18px 12px; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--card); padding:10px 18px; border-radius:999px; font-size:14px; opacity:0; transition:.3s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  footer { color:var(--muted); font-size:13px; padding:26px 0 50px; }
+  footer a { color:inherit; }
 </style>
 </head>
 <body>
-<div class="bg" aria-hidden="true"></div>
-<div class="stripe" aria-hidden="true"></div>
 <div class="wrap">
- <header>
-  <h1 class="logo">golden hour</h1>
-  <div class="hud" id="hud"></div>
- </header>
 
- <main class="card">
-  <svg class="gauge" id="gauge" viewBox="0 0 260 196" aria-hidden="true">
-   <defs><linearGradient id="arc" x1="0" x2="1"><stop offset="0" stop-color="#a97a2e"/><stop offset=".6" stop-color="#f5dea6"/><stop offset="1" stop-color="#d8b46a"/></linearGradient></defs>
-   <g id="ticks"></g>
-   <path id="track" fill="none" stroke="rgba(243,231,211,.1)" stroke-width="6" stroke-linecap="round"/>
-   <path id="fill" fill="none" stroke="url(#arc)" stroke-width="6" stroke-linecap="round"/>
-   <g id="needle"><line x1="130" y1="130" x2="130" y2="40" stroke="#ff4d4d" stroke-width="2.5" stroke-linecap="round"/><line x1="130" y1="130" x2="130" y2="148" stroke="#ff4d4d" stroke-width="2.5" stroke-linecap="round"/></g>
-   <circle cx="130" cy="130" r="8" fill="#14110e" stroke="#d8b46a" stroke-width="1.5"/>
-   <text class="read" id="read" x="130" y="186" text-anchor="middle">25</text>
-  </svg>
+<header>
+  <div class="logo"><i></i> Detector Lab</div>
+  <nav>
+    <button class="pill-link" id="openSettings" type="button">⚙ AI settings</button>
+    <a class="pill-link" href="https://github.com/aaniyadhakalll-ship-it/detector-lab" target="_blank" rel="noopener">GitHub ↗</a>
+  </nav>
+</header>
 
-  <div id="vStart">
-   <p class="intro">Seven laps a round. Every prompt has loads of right answers, but the obvious ones barely count. Go rare to win.</p>
-   <div class="legend" id="legend"></div>
-   <div class="scale"><span>obvious answer</span><span>rarest answer</span></div>
-   <div class="row"><button class="gold" id="startBtn">Start your engine</button></div>
-   <label class="toggle"><input type="checkbox" id="chill"> No-timer mode (cruise control)</label>
-   <div class="stats" id="stats"></div>
-  </div>
+<section class="hero">
+  <h1>Make it sound like you wrote it.</h1>
+  <p>Paste your text on the left to see how AI-like it reads, estimated for each major detector. The humanized version appears on the right with its new scores.</p>
+</section>
 
-  <div id="vPlay" class="hide">
-   <span class="cat" id="cat"></span>
-   <h2 class="prompt" id="prompt"></h2>
-   <form id="form" autocomplete="off">
-    <input type="text" id="ans" placeholder="type your answer…" aria-label="Your answer" autocapitalize="off" spellcheck="false">
-    <button class="gold" type="submit">Go</button>
-    <button type="button" id="skipBtn">Skip</button>
-   </form>
-   <p class="msg" id="msg" aria-live="polite"></p>
-  </div>
-
-  <div id="vReveal" class="hide">
-   <h2 class="prompt" id="rPrompt" style="margin-bottom:16px"></h2>
-   <div class="reveal">
-    <p class="tier" id="rTier"></p>
-    <div class="pts" id="rPts"></div>
-    <p class="ya" id="rYour"></p>
-    <div class="alts" id="rAlts"></div>
-   </div>
-   <div class="row"><button class="gold" id="nextBtn">Next lap</button></div>
-  </div>
-
-  <div id="vEnd" class="hide">
-   <p class="big" id="eScore"></p>
-   <p class="rank" id="eRank"></p>
-   <ol class="tracks" id="eTracks"></ol>
-   <div class="row">
-    <button class="gold" id="againBtn">Race again</button>
-    <button id="copyBtn">Copy my result</button>
-   </div>
-   <p class="msg" id="copyMsg" style="color:var(--soft)"></p>
-  </div>
- </main>
- <p class="foot">Unlimited rounds. A prompt won't come back until you've seen all <span id="total"></span>.</p>
+<div class="toolbar">
+  <div class="group"><span>Style</span><div class="seg" id="genres"></div></div>
+  <div class="group"><span>Rewrite</span><div class="seg" id="modes">
+    <button type="button" data-m="quick" aria-pressed="true" title="Free, instant, runs in your browser">Quick · free</button>
+    <button type="button" data-m="deep" aria-pressed="false" title="Uses an AI model with your API key">Deep · AI</button>
+  </div></div>
 </div>
 
-<script src="questions.js"></script>
+<div class="panes">
+  <!-- LEFT: input -->
+  <section class="pane">
+    <div class="pane-head">
+      <h2>Your text</h2>
+      <div class="right">
+        <button class="tab" id="tWrite" aria-pressed="true" type="button">Edit</button>
+        <button class="tab" id="tHeat" aria-pressed="false" type="button">Heatmap</button>
+      </div>
+    </div>
+    <div class="editor">
+      <textarea id="input" placeholder="Paste or type your text here…"></textarea>
+      <div class="view hidden" id="heat" style="display:none"></div>
+    </div>
+    <div class="pane-foot">
+      <span class="count" id="inCount">0 words</span>
+      <button class="btn ghost" id="sample" type="button" style="margin-left:auto">Try a sample</button>
+      <button class="btn ghost" id="clear" type="button">Clear</button>
+    </div>
+    <div class="det" id="inDet"></div>
+  </section>
+
+  <!-- RIGHT: output -->
+  <section class="pane">
+    <div class="pane-head">
+      <h2>Humanized</h2>
+      <div class="right"><button class="btn ghost" id="copy" type="button" disabled>Copy</button></div>
+    </div>
+    <div class="editor"><div class="view" id="output"><div class="empty"><div style="font-size:28px">✦</div>Your humanized text will appear here.</div></div></div>
+    <div class="err" id="err"></div>
+    <div class="pane-foot">
+      <span class="count" id="outCount"></span>
+      <button class="btn big" id="go" type="button" style="margin-left:auto">Humanize →</button>
+    </div>
+    <div class="det" id="outDet"></div>
+  </section>
+</div>
+
+<section class="tips" id="tipsBox">
+  <h2>What's giving it away</h2>
+  <ul id="tips"><li class="hint" style="list-style:none;margin-left:-18px">Paste some text to see specific suggestions.</li></ul>
+  <div class="legend"><span><i style="background:var(--red-soft);border:1px solid var(--red)"></i>Heatmap: likely flagged</span><span><i style="background:var(--amber-soft);border:1px solid var(--amber)"></i>borderline</span><span>Detector scores are <b>estimates</b> modelled on each tool's published approach, not its real result.</span></div>
+</section>
+
+<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and your text is only sent to an AI provider if you use Deep mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
+</div>
+
+<!-- settings drawer -->
+<div class="drawer" id="drawer">
+  <div class="panel">
+    <div style="display:flex;align-items:center"><h2>AI settings</h2><button class="pill-link" id="closeSettings" type="button" style="margin-left:auto">Close</button></div>
+    <p class="hint">Deep mode sends your text to an AI model to rewrite it, then rescores and repeats until it reads naturally. You need your own API key, which is sent only to the provider you pick.</p>
+    <label for="provider">Provider</label>
+    <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI (ChatGPT)</option><option value="gemini">Google (Gemini)</option></select>
+    <label for="model">Model (optional)</label>
+    <input id="model" placeholder="default">
+    <label for="key">API key</label>
+    <input id="key" type="password" autocomplete="off" placeholder="Paste your key">
+    <label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink)"><input type="checkbox" id="remember" style="width:auto"> Remember on this device</label>
+    <label for="rounds">Max rewrite rounds</label>
+    <select id="rounds"><option>2</option><option selected>3</option><option>5</option></select>
+    <label for="voice">Match a voice (optional)</label>
+    <textarea id="voice" placeholder="Paste a few paragraphs of human writing to imitate, such as your own older work."></textarea>
+    <p class="hint">The style is copied but never the wording. Any draft that repeats 8+ words in a row from this sample is thrown away.</p>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
 <script>
-{
-const TIERS=[
- {name:"Basic",pts:10,heart:"⚪"},
- {name:"Not Bad",pts:30,heart:"🔵"},
- {name:"Rare",pts:60,heart:"🟠"},
- {name:"Ultra Rare",pts:85,heart:"🟡"},
- {name:"Legendary",pts:100,heart:"🏁"}];
-const bars=n=>`<span class="bars">${[0,1,2,3,4].map(i=>`<i class="${i<=n?"on t"+n:""}"></i>`).join("")}</span>`;
-const RANKS=[[600,"queen of the city"],[450,"street racer"],[300,"night driver"],[150,"learner's permit"],[0,"stuck in traffic"]];
-const ROUND=7, SECONDS=25;
-const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const mem={};
-const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return mem[k]??d}},
- set(k,v){mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+/* ======================================================= config */
+const GENRES = {
+  general:      { label:"General",      p:null, hint:"" , contractions:null },
+  academic:     { label:"Academic",     p:{ len:24.3, burst:.335, contr:0,   punct:3 }, hint:"academic writing: precise, hedged claims, formal vocabulary, no contractions", contractions:false },
+  professional: { label:"Professional", p:{ len:21,   burst:.40,  contr:.2,  punct:3 }, hint:"professional writing: clear, direct, measured", contractions:false },
+  casual:       { label:"Casual",       p:{ len:14,   burst:.60,  contr:3,   punct:4 }, hint:"casual writing: conversational, contractions, uneven rhythm", contractions:true },
+  creative:     { label:"Creative",     p:{ len:15,   burst:.65,  contr:2,   punct:4 }, hint:"creative/personal writing: concrete detail, varied rhythm, a distinct voice", contractions:true },
+};
 
-/* ---------- speedometer ---------- */
-const CX=130,CY=130,R=96,A0=-120,A1=120;
-const pt=(a,r)=>{const t=(a-90)*Math.PI/180;return[CX+r*Math.cos(t),CY+r*Math.sin(t)]};
-const arc=(a,b,r)=>{const[x0,y0]=pt(a,r),[x1,y1]=pt(b,r);return`M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${b-a>180?1:0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`};
-$("track").setAttribute("d",arc(A0,A1,R));
-let tk="";for(let s=0;s<=SECONDS;s++){const a=A0+(A1-A0)*s/SECONDS;const major=s%5===0;const[x0,y0]=pt(a,R-10),[x1,y1]=pt(a,R-(major?22:15));
- tk+=`<line class="tk${s<=5?" red":""}" x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke-width="${major?2:1}"/>`;
- if(major){const[tx,ty]=pt(a,R-34);tk+=`<text x="${tx.toFixed(1)}" y="${(ty+4).toFixed(1)}" text-anchor="middle"${s<=5?' style="fill:#ff4d4d"':""}>${s}</text>`}}
-$("ticks").innerHTML=tk;
-function gauge(frac,label){frac=Math.max(0,Math.min(1,frac));const a=A0+(A1-A0)*frac;
- $("fill").setAttribute("d",frac>0.002?arc(A0,a,R):"");$("needle").style.transform=`rotate(${a}deg)`;$("read").textContent=label}
+const DETECTORS = [
+  { id:"gptzero",     name:"GPTZero",     how:"predictability + burstiness" },
+  { id:"turnitin",    name:"Turnitin",    how:"sentence-level classifier" },
+  { id:"originality", name:"Originality", how:"high-sensitivity classifier" },
+  { id:"zerogpt",     name:"ZeroGPT",     how:"per-sentence flags" },
+  { id:"copyleaks",   name:"Copyleaks",   how:"model fingerprints" },
+];
 
-/* ---------- question bank ---------- */
-const hash=s=>{let h=5381;for(const c of s)h=(h*33+c.charCodeAt(0))>>>0;return h.toString(36)};
-const norm=s=>{
- let t=String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"")
-  .replace(/\+/g,"plus").replace(/#/g,"sharp").replace(/&/g,"and").replace(/['’`]/g,"")
-  .replace(/[^a-z0-9]+/g," ").trim().replace(/^(the|a|an) /,"");
- t=t.replace(/ /g,"");
- if(t.length>4&&t.endsWith("ies"))t=t.slice(0,-3)+"y";
- else if(t.length>4&&t.endsWith("oes"))t=t.slice(0,-2);
- else if(t.length>3&&t.endsWith("s")&&!t.endsWith("ss"))t=t.slice(0,-1);
- return t};
-const titleCase=s=>s.replace(/\b([a-z])/g,(m,c)=>c.toUpperCase());
-const BANK=(window.DC_QUESTIONS||[]).map(q=>{
- const [cat,prompt,...tiers]=q;const map=new Map();const answers=[];
- tiers.forEach((str,ti)=>{str.split(";").map(x=>x.trim()).filter(Boolean).forEach(item=>{
-  const aliases=item.split("|").map(x=>x.trim()).filter(Boolean);
-  const a={label:aliases[0],tier:ti};answers.push(a);
-  aliases.forEach(al=>{const k=norm(al);if(k&&!map.has(k))map.set(k,a)})})});
- return {id:hash(prompt),cat,prompt,map,answers}});
-$("total").textContent=BANK.length;
-function lev(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;
- let prev=Array.from({length:b.length+1},(_,i)=>i);
- for(let i=1;i<=a.length;i++){const cur=[i];let best=i;
-  for(let j=1;j<=b.length;j++){cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));best=Math.min(best,cur[j])}
-  if(best>max)return max+1;prev=cur}
- return prev[b.length]}
-function match(q,input){
- const k=norm(input);if(!k)return null;
- if(q.map.has(k))return q.map.get(k);
- const max=k.length<5?0:k.length<9?1:2;if(!max)return null;
- let best=null,bd=max+1;
- for(const [key,a] of q.map){const d=lev(k,key,max);if(d<bd){bd=d;best=a}}
- return bd<=max?best:null}
-const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-function pickRound(){
- const valid=new Set(BANK.map(q=>q.id));
- let seen=new Set(store.get("gh_seen",[]).filter(id=>valid.has(id)));
- let picks=shuffle(BANK.filter(q=>!seen.has(q.id))).slice(0,ROUND);
- if(picks.length<ROUND){
-  const have=new Set(picks.map(q=>q.id));
-  const rest=shuffle(BANK.filter(q=>!have.has(q.id))).slice(0,ROUND-picks.length);
-  picks=picks.concat(rest);seen=new Set(rest.map(q=>q.id));
- }else picks.forEach(q=>seen.add(q.id));
- store.set("gh_seen",[...seen]);
- return picks}
+const AI_TELLS = ["delve","delves","delving","tapestry","testament to","in today's","ever-evolving","ever-changing","landscape","realm","navigate the","navigating the","it is important to note","it's important to note","it is worth noting","it's worth noting","furthermore","moreover","additionally","in conclusion","overall,","in summary","crucial","pivotal","multifaceted","nuanced","foster","fosters","fostering","leverage","leverages","leveraging","underscore","underscores","showcase","showcasing","seamless","seamlessly","robust","holistic","vibrant","intricate","embark","unlock","unleash","elevate","plays a crucial role","plays a vital role","a myriad of","whether you're","when it comes to","at the end of the day","serves as","stands as","game-changer","paradigm","transformative"];
+const GENERIC = ["enhance","ensure","various","significant","significantly","innovative","efficient","efficiency","valuable","essential","comprehensive","effective","effectively","dynamic","key","vital","optimize","utilize","facilitate","streamline","impactful","insights","meaningful","landscape","innovation","growth","potential","approach","framework","ultimately","overall","notably","enabling","empower"];
+const FINGERPRINTS = {
+  ChatGPT:["delve","delve into","tapestry","testament to","in today's fast-paced","ever-evolving","it's important to note","it is important to note","in conclusion","game-changer","unlock the","unleash","embark on","navigate the complexities","in the realm of","plays a pivotal role","plays a crucial role","foster","elevate","seamlessly","dive into","bustling","beacon","the intricacies of","a myriad of","at its core"],
+  Claude:["i'd be happy to","certainly","it's worth noting","it is worth noting","nuanced","genuinely","thoughtful","here's the thing","that said","importantly","fundamentally","meaningful","this isn't about","isn't just","the key insight","at its heart","worth considering","speaks to","grapple with","the reality is","notably"],
+  Gemini:["here's a breakdown","let's break down","in essence","key takeaways","crucially","it's crucial to","it is crucial to","essentially","ultimately","here's a look at","consider the following","a comprehensive","landscape of","keep in mind","in summary","overall,","aims to","serves as a","a wide range of","provides valuable","key aspects","various factors"],
+};
+const TRANSITIONS = /^(?:furthermore|moreover|additionally|in conclusion|overall|in summary|consequently|therefore|thus|however|ultimately|importantly|notably|in essence|essentially)\b/i;
+const STRUCT = [
+  { re:/—/g, max:12 },
+  { re:/\b(?:not (?:just|only|merely) [^.,;]{1,40}, but|isn't [^.,;]{1,40}[,—–-]+ it's|it's not [^.,;]{1,40}[,—–-]+ it's)\b/gi, max:4, name:"'not just X, but Y' constructions" },
+  { re:/\b\w+, \w+,? and \w+\b/gi, max:25, name:"lists of three" },
+];
 
-/* ---------- game ---------- */
-let round=[],idx=0,results=[],timer=null,locked=false;
-const views=["vStart","vPlay","vReveal","vEnd"];
-const show=v=>views.forEach(x=>$(x).classList.toggle("hide",x!==v));
-const score=()=>results.reduce((s,r)=>s+r.pts,0);
-function hud(){$("hud").innerHTML=round.length?`<span>LAP <b>${Math.min(idx+1,ROUND)}/${ROUND}</b></span><span><b>${score()}</b> PTS</span>`:""}
-$("legend").innerHTML=TIERS.map((t,i)=>`<div><b class="t${i}">${t.pts}</b>${t.name}${bars(i)}</div>`).join("");
-function renderStats(){
- const s=store.get("gh_stats",{games:0,best:0,master:0});
- const left=Math.max(0,BANK.length-store.get("gh_seen",[]).length);
- $("stats").innerHTML=`<div><b>${s.games}</b>races</div><div><b>${s.best}</b>best score</div><div><b>${s.master}</b>legendary answers</div><div><b>${left}</b>fresh prompts</div>`}
-$("chill").checked=store.get("gh_chill",false);
-$("chill").onchange=e=>store.set("gh_chill",e.target.checked);
+const SAMPLE = "In today's rapidly evolving landscape, machine learning plays a pivotal role in scientific research. It is important to note that these models leverage vast amounts of data to uncover meaningful patterns. Furthermore, researchers delve into the intricacies of model design to ensure robust and reliable performance. Moreover, machine learning fosters collaboration across disciplines, enabling innovation, efficiency, and growth. In conclusion, machine learning is not just a tool, but a transformative force that will continue to shape the future of science.";
 
-function start(){round=pickRound();idx=0;results=[];ask()}
-function ask(){
- const q=round[idx];locked=false;
- $("cat").textContent=q.cat;$("prompt").textContent=q.prompt;$("msg").textContent="";
- $("ans").value="";show("vPlay");hud();setTimeout(()=>$("ans").focus(),30);
- clearInterval(timer);$("gauge").classList.remove("low");
- if($("chill").checked){gauge(1,"∞");return}
- gauge(1,SECONDS);const t0=Date.now();
- timer=setInterval(()=>{const rem=Math.max(0,SECONDS-(Date.now()-t0)/1000);
-  gauge(rem/SECONDS,Math.ceil(rem));$("gauge").classList.toggle("low",rem<=5);
-  if(rem<=0){clearInterval(timer);finish(null,"time")}},100)}
-function finish(ans,typed){
- if(locked)return;locked=true;clearInterval(timer);$("gauge").classList.remove("low");
- const q=round[idx];
- results.push({q,ans,typed,pts:ans?TIERS[ans.tier].pts:0});
- $("rPrompt").textContent=q.prompt;
- if(ans){const t=TIERS[ans.tier];$("rTier").className="tier t"+ans.tier;$("rTier").textContent=t.name;$("rPts").innerHTML=`+${t.pts} PTS ${bars(ans.tier)}`;
-  $("rYour").innerHTML=`You said <b>${esc(titleCase(ans.label))}</b>`;gauge((ans.tier+1)/5,"+"+t.pts)}
- else{$("rTier").className="tier miss";$("rTier").textContent=typed==="skip"?"Pit stop":"Out of time";$("rPts").textContent="0 PTS";$("rYour").textContent="";gauge(0,"0")}
- const rare=shuffle(q.answers.filter(a=>a.tier>=3&&a!==ans));
- $("rAlts").innerHTML=rare.length?`Rare answers you could have said:<br>${rare.slice(0,5).map(a=>`<span>${esc(titleCase(a.label))}</span>`).join("")}`:"";
- $("nextBtn").textContent=idx===ROUND-1?"See the finish line":"Next lap";
- show("vReveal");hud();setTimeout(()=>$("nextBtn").focus(),30)}
-$("form").addEventListener("submit",e=>{e.preventDefault();if(locked)return;
- const v=$("ans").value.trim();if(!v)return;
- const a=match(round[idx],v);
- if(a)finish(a,v);
- else{$("msg").textContent=`"${v}" isn't on the list. Try another!`;const i=$("ans");i.classList.remove("shake");void i.offsetWidth;i.classList.add("shake");i.select()}});
-$("skipBtn").onclick=()=>finish(null,"skip");
-$("nextBtn").onclick=()=>{idx++;if(idx<ROUND)ask();else end()};
-function end(){
- const total=score();const rank=RANKS.find(r=>total>=r[0])[1];
- const s=store.get("gh_stats",{games:0,best:0,master:0});
- s.games++;s.best=Math.max(s.best,total);s.master+=results.filter(r=>r.ans&&r.ans.tier===4).length;store.set("gh_stats",s);
- $("eScore").innerHTML=`${total}<small> / 700</small>`;$("eRank").textContent=rank;
- $("eTracks").innerHTML=results.map((r,i)=>`<li><span class="tn">LAP ${i+1}</span><span><span class="tq">${esc(r.q.prompt)}</span><br><span class="ta ${r.ans?"":"miss"}">${r.ans?esc(titleCase(r.ans.label)):(r.typed==="skip"?"skipped":"no answer")}</span></span><span class="tp ${r.ans?"t"+r.ans.tier:"miss"}"><em>${r.ans?TIERS[r.ans.tier].name:"—"}</em>${r.pts} PTS</span></li>`).join("");
- $("copyMsg").textContent="";
- window._share=`golden hour 🏁 ${total}/700\n${results.map(r=>r.ans?TIERS[r.ans.tier].heart:"🖤").join("")}\n${rank}`;
- show("vEnd");round=[];hud();gauge(total/700,"FINISH");renderStats()}
-$("againBtn").onclick=start;$("startBtn").onclick=start;
-$("copyBtn").onclick=async()=>{const txt=window._share||"";
- try{await navigator.clipboard.writeText(txt);$("copyMsg").textContent="Copied! Go paste it in the group chat."}
- catch(e){$("copyMsg").textContent=txt}};
-document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!$("vReveal").classList.contains("hide")&&document.activeElement!==$("nextBtn")){e.preventDefault();$("nextBtn").click()}});
-renderStats();show("vStart");gauge(1,SECONDS);
+/* ======================================================= helpers */
+const $ = id => document.getElementById(id);
+const norm = t => t.replace(/[’‘]/g, "'");
+const words = t => (norm(t).match(/[A-Za-z']+/g) || []).map(w => w.toLowerCase());
+const splitSentences = t => norm(t).trim().replace(/\s+/g, " ").split(/(?<=[.!?])\s+(?=["'(A-Z])/).filter(Boolean);
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+const sq = (x, mid, s) => 1 / (1 + Math.exp(-(x - mid) / s));
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const html = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const clamp = x => Math.max(0, Math.min(1, x));
+const CONTRACTION = /(?:n't|'re|'ve|'ll|'d|'m)$|^(?:it|that|there|here|what|who|he|she|let|where|how)'s$/;
+const reCache = {};
+const phraseRe = p => reCache[p] || (reCache[p] = new RegExp("(?<![a-z])" + esc(p) + "(?![a-z])", "g"));
+function countPhrases(text, list) {
+  const low = " " + norm(text).toLowerCase().replace(/\s+/g, " ") + " ";
+  const hits = {}; let total = 0;
+  for (const p of list) { const n = (low.match(phraseRe(p)) || []).length; if (n) { hits[p] = n; total += n; } }
+  return { hits, total };
 }
+
+/* ======================================================= analysis */
+function sentenceScore(s, meanLen) {
+  const w = words(s), n = Math.max(w.length, 1);
+  const tells = countPhrases(s, AI_TELLS).total, gen = w.filter(x => GENERIC.includes(x)).length;
+  let x = 0;
+  x += Math.min(.5, tells * .25);
+  x += Math.min(.2, gen / n * 2);
+  if (TRANSITIONS.test(s)) x += .25;
+  if (meanLen && Math.abs(w.length - meanLen) / meanLen < .2) x += .12;
+  if (/\b\w+, \w+,? and \w+\b/.test(s)) x += .08;
+  if (/[;:()?!—–]/.test(s)) x -= .1;
+  if (w.some(t => CONTRACTION.test(t))) x -= .08;
+  return clamp(x);
+}
+
+function analyze(text, genre) {
+  const p = GENRES[genre].p;
+  const sents = splitSentences(text), toks = words(text), n = Math.max(toks.length, 1);
+  const lens = sents.map(s => words(s).length), m = mean(lens);
+  const burst = m ? sd(lens) / m : 0;
+  const tells = countPhrases(text, AI_TELLS), tellRate = 100 * tells.total / n;
+  const genericRate = 100 * toks.filter(x => GENERIC.includes(x)).length / n;
+  const contr = 100 * toks.filter(x => CONTRACTION.test(x)).length / n;
+  const punct = new Set(text.match(/[;:()\-—–?!"]/g) || []).size;
+  const paras = text.split(/\n\s*\n/).filter(x => x.trim()).map(x => words(x).length);
+  const paraSd = paras.length > 1 ? sd(paras) : 0;
+  const sentScores = sents.map(s => sentenceScore(s, m));
+  const models = {};
+  for (const [k, list] of Object.entries(FINGERPRINTS)) { const c = countPhrases(text, list); models[k] = { rate: 1000 * c.total / n, phrases: Object.keys(c.hits) }; }
+  const structFlags = STRUCT.map(st => ({ ...st, rate: 100 * (text.match(st.re) || []).length / Math.max(sents.length, 1) })).filter(st => st.rate > st.max);
+
+  // signals 0..1 (1 = AI-like)
+  const B = 1 - sq(burst, p ? .8 * p.burst : .45, .08);
+  const T = sq(tellRate, .8, .3);
+  const G = sq(genericRate, 3, .9);
+  const S = clamp(structFlags.length / 2);
+  const F = clamp(Math.max(...Object.values(models).map(x => x.rate)) / 15);
+  const P = paras.length > 1 ? 1 - sq(paraSd, 15, 6) : .5;
+  const C = p && p.contr < .2 ? 0 : 1 - sq(contr, p ? .5 * p.contr : 1, .4);
+  const flagged = sentScores.filter(x => x >= .45).length / Math.max(sentScores.length, 1);
+
+  const est = {
+    gptzero:     .45 * B + .25 * G + .2 * T + .1 * P,
+    turnitin:    .4 * flagged + .3 * T + .15 * S + .15 * B,
+    originality: Math.pow(clamp(.35 * T + .3 * B + .2 * G + .15 * F), .7),
+    zerogpt:     .6 * flagged + .3 * B + .1 * C,
+    copyleaks:   .45 * F + .3 * T + .15 * S + .1 * G,
+  };
+  for (const k in est) est[k] = Math.round(100 * clamp(est[k]));
+  const overall = Math.round(mean(Object.values(est)));
+
+  const closest = Object.entries(models).sort((a, b) => b[1].rate - a[1].rate)[0];
+  const tips = [];
+  const bt = p ? p.burst : .5;
+  if (burst < .85 * bt) tips.push(`Sentences are all a similar length (variation ${burst.toFixed(2)}; human writing is around ${bt}). Mix short punchy sentences with longer ones.`);
+  if (p && Math.abs(m - p.len) > 6) tips.push(`Average sentence is ${m.toFixed(0)} words; human ${GENRES[genre].label.toLowerCase()} writing averages about ${Math.round(p.len)}.`);
+  const phr = [...new Set([...Object.keys(tells.hits), ...Object.values(models).flatMap(x => x.phrases)])];
+  if (phr.length) tips.push(`Replace AI-typical phrases${closest[1].rate ? ` (sounds most like ${closest[0]})` : ""}: <b>${phr.slice(0, 14).map(html).join(", ")}</b>.`);
+  if (genericRate > 4) tips.push("Lots of generic words (enhance, ensure, significant, innovative…). Use specific, concrete words instead.");
+  structFlags.forEach(st => tips.push(`Too many ${st.name}.`));
+  if (sentScores.filter((x, i) => TRANSITIONS.test(sents[i])).length >= 2) tips.push("Too many sentences start with formal transitions (Furthermore, Moreover, In conclusion…).");
+  if (C > .6 && (!p || p.contr >= .5)) tips.push("No contractions, so it reads stiff for this style. Use don't, it's, we're where natural.");
+  if (p && p.contr < .2 && contr > 1) tips.push("This style rarely uses contractions. Write them out.");
+  if (punct < 2) tips.push("Punctuation is very plain. An occasional dash, colon, parenthesis or question helps.");
+
+  return { n: toks.length, sents, sentScores, est, overall, tips, closest: closest[1].rate ? closest[0] : null };
+}
+
+/* ======================================================= quick humanizer (free, local) */
+const SWAPS = [
+  [/\bin today's (?:rapidly )?(?:ever-)?(?:evolving|changing|fast-paced|digital|modern) (?:landscape|world|era|age),?\s*/gi, "These days, "],
+  [/\bin today's world,?\s*/gi, "Today, "],
+  [/\bit(?: is|'s) (?:important|worth|crucial) to (?:note|noting|mention|remember) that\s*/gi, ""],
+  [/\bit(?: is|'s) worth noting that\s*/gi, ""],
+  [/\b(?:in conclusion|in summary|to sum up|overall|ultimately),\s*/gi, ""],
+  [/\bfurthermore,\s*/gi, "Also, "], [/\bmoreover,\s*/gi, "On top of that, "], [/\badditionally,\s*/gi, "Also, "],
+  [/\bplays? a (?:pivotal|crucial|vital|key|significant) role in\b/gi, "matters a great deal in"],
+  [/\bdelve(s)? (?:deep )?into\b/gi, "dig$1 into"], [/\bdelving into\b/gi, "digging into"],
+  [/\bnavigat(?:e|ing) the complexities of\b/gi, "deal with"],
+  [/\bthe intricacies of\b/gi, "the details of"], [/\ba myriad of\b/gi, "many"], [/\ba wide (?:range|array|variety) of\b/gi, "many"],
+  [/\bleverag(?:e|ing)\b/gi, m => /ing$/i.test(m) ? "using" : "use"], [/\bleverages\b/gi, "uses"],
+  [/\butiliz(?:e|ing)\b/gi, m => /ing$/i.test(m) ? "using" : "use"], [/\butilizes\b/gi, "uses"],
+  [/\bseamless(ly)?\b/gi, "smooth$1"], [/\brobust\b/gi, "solid"], [/\bcrucial\b/gi, "important"], [/\bpivotal\b/gi, "key"],
+  [/\bmultifaceted\b/gi, "complex"], [/\btapestry\b/gi, "mix"], [/\b(?:a )?testament to\b/gi, "a sign of"], [/\brealm\b/gi, "area"],
+  [/\bshowcas(e|es|ing)\b/gi, (m, s) => ({ e: "show", es: "shows", ing: "showing" })[s.toLowerCase()]],
+  [/\bunderscore(s)?\b/gi, "highlight$1"], [/\bembark(s)? on\b/gi, "start$1"], [/\belevate(s)?\b/gi, "raise$1"],
+  [/\bserves as\b/gi, "is"], [/\bstands as\b/gi, "is"], [/\btransformative\b/gi, "major"], [/\bgame-changer\b/gi, "big shift"],
+  [/\bin the realm of\b/gi, "in"], [/\bunlock(s)? the\b/gi, "open$1 up the"], [/\bensures?\b/gi, m => /s$/i.test(m) ? "guarantees" : "guarantee"], [/\bmeaningful\b/gi, "useful"], [/\benhance(s)?\b/gi, "improve$1"],
+];
+
+function quickHumanize(text, genre) {
+  const casual = GENRES[genre].contractions;
+  const paras = text.split(/\n\s*\n/);
+  return paras.map(para => {
+    let t = norm(para);
+    t = t.replace(/\bfostering\b/gi, "encouraging").replace(/\bfosters\b/gi, "encourages").replace(/\bfoster\b/gi, "encourage");
+    for (const [re, rep] of SWAPS) t = t.replace(re, rep);
+    t = t.replace(/\b(is|are) not (?:just|only|merely) (an?|the) ([^,.;]{2,40}), but (an?|the) ([^.;]+)\./gi,
+      (m, v, a1, x, a2, y) => `${v} more than ${a1} ${x}. ${casual ? (v.toLowerCase() === "is" ? "It's" : "They're") : (v.toLowerCase() === "is" ? "It is" : "They are")} ${a2} ${y}.`);
+    if (casual === true) t = t.replace(/\b(it|that|there) is\b/gi, "$1's").replace(/\bdo not\b/gi, "don't").replace(/\bdoes not\b/gi, "doesn't")
+      .replace(/\bcannot\b/gi, "can't").replace(/\bwill not\b/gi, "won't").replace(/\bis not\b/gi, "isn't").replace(/\bare not\b/gi, "aren't");
+    if (casual === false) t = t.replace(/\bdon't\b/gi, "do not").replace(/\bdoesn't\b/gi, "does not").replace(/\bcan't\b/gi, "cannot")
+      .replace(/\bwon't\b/gi, "will not").replace(/\bisn't\b/gi, "is not").replace(/\baren't\b/gi, "are not").replace(/\bit's\b/gi, "it is");
+    t = t.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/([.!?]["')]?\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    // vary rhythm: split a long sentence at ", and" / ", which"
+    let sents = splitSentences(t);
+    sents = sents.flatMap(s => {
+      const w = s.split(" ");
+      if (w.length > 28) { const i = s.search(/, (?:and|but|which) /); if (i > 40) { const rest = s.slice(i + 2).replace(/^(and|but|which) /i, (m, c) => c.toLowerCase() === "which" ? "This " : (c[0].toUpperCase() + c.slice(1) + " ")); return [s.slice(0, i) + ".", rest[0].toUpperCase() + rest.slice(1)]; } }
+      return [s];
+    });
+    // merge two short adjacent sentences once, to break uniformity
+    for (let i = 0; i < sents.length - 1; i++) {
+      const a = words(sents[i]).length, b = words(sents[i + 1]).length;
+      if (a < 14 && b < 14 && a + b < 26 && i % 3 === 1) { sents.splice(i, 2, sents[i].replace(/\.$/, "") + ", and " + sents[i + 1][0].toLowerCase() + sents[i + 1].slice(1)); break; }
+    }
+    return sents.map(s => s.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/\s{2,}/g, " ").replace(/ ,/g, ",")).join(" ");
+  }).join("\n\n");
+}
+
+/* ======================================================= deep (LLM) humanizer */
+const SYSTEM = "You are an editor. Rewrite the user's text so it reads like natural human prose in the requested style. Keep every fact, claim and the overall meaning. Do not add new information, headings, or commentary. Return only the rewritten text.";
+async function callLLM(provider, model, key, prompt, temperature) {
+  let res, d;
+  if (provider === "anthropic") {
+    res = await fetch("https://api.anthropic.com/v1/messages", { method:"POST",
+      headers:{ "x-api-key":key, "anthropic-version":"2023-06-01", "content-type":"application/json", "anthropic-dangerous-direct-browser-access":"true" },
+      body: JSON.stringify({ model: model || "claude-sonnet-5-5", max_tokens:4096, temperature:Math.min(temperature,1), system:SYSTEM, messages:[{ role:"user", content:prompt }] }) });
+    d = await res.json(); if (!res.ok) throw new Error(d.error?.message || res.statusText);
+    return d.content.map(b => b.text || "").join("").trim();
+  }
+  if (provider === "gemini") {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model || "gemini-2.5-flash"}:generateContent?key=${encodeURIComponent(key)}`, { method:"POST",
+      headers:{ "content-type":"application/json" },
+      body: JSON.stringify({ systemInstruction:{ parts:[{ text:SYSTEM }] }, contents:[{ role:"user", parts:[{ text:prompt }] }], generationConfig:{ temperature } }) });
+    d = await res.json(); if (!res.ok) throw new Error(d.error?.message || res.statusText);
+    return d.candidates[0].content.parts.map(p => p.text).join("").trim();
+  }
+  res = await fetch("https://api.openai.com/v1/chat/completions", { method:"POST",
+    headers:{ authorization:`Bearer ${key}`, "content-type":"application/json" },
+    body: JSON.stringify({ model: model || "gpt-4o-mini", temperature, messages:[{ role:"system", content:SYSTEM }, { role:"user", content:prompt }] }) });
+  d = await res.json(); if (!res.ok) throw new Error(d.error?.message || res.statusText);
+  return d.choices[0].message.content.trim();
+}
+const ngrams = (t, n = 8) => { const w = words(t), s = new Set(); for (let i = 0; i + n <= w.length; i++) s.add(w.slice(i, i + n).join(" ")); return s; };
+const copied = (a, b) => { const gb = ngrams(b); return [...ngrams(a)].some(g => gb.has(g)); };
+
+async function deepHumanize(text, genre, onStep) {
+  const key = $("key").value.trim(); if (!key) throw new Error("Add your API key in ⚙ AI settings, or switch to Quick mode.");
+  const provider = $("provider").value, model = $("model").value.trim(), rounds = +$("rounds").value, voice = $("voice").value.trim();
+  const banned = [...new Set([...AI_TELLS, ...Object.values(FINGERPRINTS).flat()])].join(", ");
+  let current = text, best = { text, score: analyze(text, genre).overall };
+  for (let r = 1; r <= rounds; r++) {
+    const a = analyze(current, genre);
+    onStep(`Round ${r} of ${rounds}…`);
+    const prompt = [
+      GENRES[genre].hint && `Target style: ${GENRES[genre].hint}.`,
+      voice && `Here is a sample of human writing. Imitate its rhythm, vocabulary and punctuation habits, but do NOT reuse its wording or content:\n<voice>\n${voice}\n</voice>`,
+      "Problems in the current draft to fix:\n" + (a.tips.length ? a.tips.map(t => "- " + t.replace(/<[^>]+>/g, "")).join("\n") : "- Make it read more naturally."),
+      "Vary sentence length a lot: some very short sentences, some long ones. Avoid formal transitions at the start of sentences.",
+      `Never use these words or phrases: ${banned}.`,
+      `<draft>\n${current}\n</draft>`,
+    ].filter(Boolean).join("\n\n");
+    let draft = await callLLM(provider, model, key, prompt, Math.min(.7 + .1 * r, 1));
+    if (voice && copied(draft, voice)) continue;
+    current = draft;
+    const s = analyze(draft, genre).overall;
+    if (s < best.score) best = { text: draft, score: s };
+    if (s <= 20) break;
+  }
+  const polished = quickHumanize(best.text, genre);
+  return analyze(polished, genre).overall <= best.score ? polished : best.text;
+}
+
+/* ======================================================= rendering */
+const col = v => v < 30 ? "var(--green)" : v < 60 ? "var(--amber)" : "var(--red)";
+const label = v => v < 30 ? "Likely human" : v < 60 ? "Mixed" : "Likely AI";
+
+function ring(v) {
+  const c = 2 * Math.PI * 24, off = c * (1 - v / 100);
+  return `<svg class="ring" viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" fill="none" stroke="var(--line)" stroke-width="6"/>
+    <circle cx="29" cy="29" r="24" fill="none" stroke="${col(v)}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 29 29)" style="transition:stroke-dashoffset .7s"/>
+    <text x="29" y="34" text-anchor="middle" font-size="15" font-weight="600" fill="var(--ink)" font-family="Inter, sans-serif">${v}</text></svg>`;
+}
+
+function renderDetectors(el, a, before) {
+  if (!a) { el.innerHTML = `<div class="placeholder">${el.id === "inDet" ? "Detector estimates appear as you type." : "Scores for the humanized text appear here."}</div>`; return; }
+  if (a.n < 40) { el.innerHTML = `<div class="placeholder">Add at least 40 words for a reliable estimate (${a.n} so far).</div>`; return; }
+  el.innerHTML = `<div class="det-head"><div class="overall">${ring(a.overall)}<div><b style="color:${col(a.overall)}">${label(a.overall)}</b><small>average across ${DETECTORS.length} detectors${before ? ` · ${delta(before.overall, a.overall)}` : ""}</small></div></div>
+    <span class="badge" title="These are estimates modelled on each detector's published approach. They are not the detectors' real scores, which use private models.">estimates ⓘ</span></div>
+    <div class="rows">${DETECTORS.map(d => { const v = a.est[d.id]; return `<div class="rowd"><div class="name">${d.name}<small>${d.how}</small></div>
+      <div class="track"><span style="width:${v}%;background:${col(v)}"></span></div>
+      <div class="pct">${v}%${before ? `<span class="delta" style="color:${v <= before.est[d.id] ? "var(--green)" : "var(--red)"}">${v <= before.est[d.id] ? "▼" : "▲"} ${Math.abs(v - before.est[d.id])}</span>` : ""}</div></div>`; }).join("")}</div>`;
+}
+const delta = (b, a) => a <= b ? `<span style="color:var(--green)">▼ ${b - a} pts</span>` : `<span style="color:var(--red)">▲ ${a - b} pts</span>`;
+
+function renderHeat(text, a) {
+  if (!text.trim()) { $("heat").innerHTML = `<div class="empty">Nothing to show yet.</div>`; return; }
+  $("heat").innerHTML = a.sents.map((s, i) => { const v = a.sentScores[i]; return `<span class="${v >= .45 ? "s-hi" : v >= .25 ? "s-mid" : "s-lo"}" title="${Math.round(v * 100)}% AI-like">${html(s)}</span>`; }).join(" ");
+}
+
+function renderTips(a) {
+  $("tips").innerHTML = !a ? `<li class="hint" style="list-style:none;margin-left:-18px">Paste some text to see specific suggestions.</li>`
+    : a.tips.length ? a.tips.map(t => `<li>${t}</li>`).join("") : `<li style="list-style:none;margin-left:-18px;color:var(--green)">✓ Nothing obvious stands out.</li>`;
+}
+
+/* ======================================================= state & events */
+let genre = "general", mode = "quick", inA = null, outText = "";
+
+for (const [k, v] of Object.entries(GENRES)) {
+  const b = document.createElement("button"); b.type = "button"; b.dataset.g = k; b.textContent = v.label; b.setAttribute("aria-pressed", k === genre);
+  b.onclick = () => { genre = k; document.querySelectorAll("#genres button").forEach(x => x.setAttribute("aria-pressed", x.dataset.g === k)); update(); if (outText) renderOut(); };
+  $("genres").appendChild(b);
+}
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
+  mode = b.dataset.m; document.querySelectorAll("#modes button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  if (mode === "deep" && !$("key").value.trim()) openDrawer();
+});
+
+function update() {
+  const t = $("input").value, n = words(t).length;
+  $("inCount").textContent = `${n} word${n === 1 ? "" : "s"}`;
+  inA = t.trim() ? analyze(t, genre) : null;
+  renderDetectors($("inDet"), inA); renderTips(inA);
+  if (inA) renderHeat(t, inA);
+}
+let deb; $("input").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(update, 250); });
+
+function setTab(heat) {
+  $("tWrite").setAttribute("aria-pressed", !heat); $("tHeat").setAttribute("aria-pressed", heat);
+  $("input").style.display = heat ? "none" : "block"; $("heat").style.display = heat ? "block" : "none";
+  if (heat) renderHeat($("input").value, inA || analyze($("input").value, genre));
+}
+$("tWrite").onclick = () => setTab(false); $("tHeat").onclick = () => setTab(true);
+$("sample").onclick = () => { $("input").value = SAMPLE; setTab(false); update(); };
+$("clear").onclick = () => { $("input").value = ""; outText = ""; $("output").innerHTML = `<div class="empty"><div style="font-size:28px">✦</div>Your humanized text will appear here.</div>`; $("copy").disabled = true; $("outCount").textContent = ""; renderDetectors($("outDet"), null); update(); };
+
+function renderOut() {
+  $("output").textContent = outText;
+  const n = words(outText).length; $("outCount").textContent = `${n} word${n === 1 ? "" : "s"}`;
+  renderDetectors($("outDet"), analyze(outText, genre), inA && inA.n >= 40 ? analyze($("input").value, genre) : null);
+  $("copy").disabled = false;
+}
+
+$("go").onclick = async () => {
+  const t = $("input").value.trim(); $("err").textContent = "";
+  if (!t) { $("input").focus(); return toast("Paste some text first"); }
+  const btn = $("go"); btn.disabled = true;
+  try {
+    if (mode === "quick") { outText = quickHumanize(t, genre); }
+    else {
+      btn.innerHTML = `<span class="spin"></span>Working…`;
+      outText = await deepHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`);
+    }
+    renderOut();
+  } catch (e) { $("err").textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = "Humanize →"; }
+};
+
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText(outText); toast("Copied ✓"); } catch (e) { toast("Couldn't copy, so select the text manually"); } };
+function toast(m) { const el = $("toast"); el.textContent = m; el.classList.add("show"); setTimeout(() => el.classList.remove("show"), 1600); }
+
+/* settings */
+function openDrawer() { $("drawer").classList.add("open"); }
+$("openSettings").onclick = openDrawer;
+$("closeSettings").onclick = () => $("drawer").classList.remove("open");
+$("drawer").onclick = e => { if (e.target.id === "drawer") $("drawer").classList.remove("open"); };
+function saveSettings() { try { if ($("remember").checked) { localStorage.setItem("dl_key", $("key").value); localStorage.setItem("dl_provider", $("provider").value); } else { localStorage.removeItem("dl_key"); } } catch (e) {} }
+["key", "provider", "remember"].forEach(id => $(id).addEventListener("change", saveSettings));
+try { const k = localStorage.getItem("dl_key"), p = localStorage.getItem("dl_provider"); if (k) { $("key").value = k; $("remember").checked = true; } if (p) $("provider").value = p; } catch (e) {}
+
+renderDetectors($("inDet"), null); renderDetectors($("outDet"), null);
 </script>
 </body>
 </html>
