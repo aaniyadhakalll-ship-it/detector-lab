@@ -132,9 +132,9 @@
 <div class="toolbar">
   <div class="group"><span>Style</span><div class="seg" id="genres"></div></div>
   <div class="group"><span>Rewrite</span><div class="seg" id="modes">
-    <button type="button" data-m="quick" aria-pressed="true" title="Free and instant: swaps AI phrases and restructures some sentences, but can't fully rewrite">Quick · light edit</button>
-    <button type="button" data-m="local" aria-pressed="false" title="Full rewrite by a small AI model running in your browser. Free, no key, one-time download.">Deep · on-device</button>
-    <button type="button" data-m="deep" aria-pressed="false" title="Full rewrite using Claude, ChatGPT or Gemini with your own API key">Deep · API</button>
+    <button type="button" data-m="local" aria-pressed="true" title="Full rewrite by an AI model running in your browser. Free, no key or account, one-time download.">Full rewrite</button>
+    <button type="button" data-m="quick" aria-pressed="false" title="Instant: swaps AI phrases and restructures some sentences, without downloading anything">Instant</button>
+    <button type="button" data-m="deep" aria-pressed="false" title="Optional: use Claude, ChatGPT or Gemini with your own API key">Use API key</button>
   </div></div>
 </div>
 
@@ -170,7 +170,8 @@
     <div class="err" id="err"></div>
     <div class="pane-foot">
       <span class="count" id="outCount"></span>
-      <button class="btn big" id="go" type="button" style="margin-left:auto">Humanize →</button>
+      <span class="count" id="firstRun" style="margin-left:auto">First run downloads the AI model once.</span>
+      <button class="btn big" id="go" type="button">Humanize →</button>
     </div>
     <div class="det" id="outDet"></div>
   </section>
@@ -182,22 +183,23 @@
   <div class="legend"><span><i style="background:var(--red-soft);border:1px solid var(--red)"></i>Heatmap: the AI's #1 guess / likely flagged</span><span><i style="background:var(--amber-soft);border:1px solid var(--amber)"></i>in its top 10 / borderline</span><span id="lmStatus"></span><span>Detector scores are <b>estimates</b> modelled on each tool's published approach, not its real result.</span></div>
 </section>
 
-<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and your text only leaves your device if you use Deep · API mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
+<footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and your text only leaves your device if you choose to use an API key. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
 </div>
 
 <!-- settings drawer -->
 <div class="drawer" id="drawer">
   <div class="panel">
     <div style="display:flex;align-items:center"><h2>AI settings</h2><button class="pill-link" id="closeSettings" type="button" style="margin-left:auto">Close</button></div>
-    <p class="hint">Deep mode sends your text to an AI model to rewrite it, then rescores and repeats until it reads naturally. You need your own API key, which is sent only to the provider you pick.</p>
-    <h3 style="font:600 15px Inter,sans-serif;margin:18px 0 0">On-device model (no key needed)</h3>
+    <p class="hint"><b>Full rewrite</b> (the default) runs an AI model inside your browser with no key. It rewrites, rescores and repeats until the text reads naturally. Using an API key is optional.</p>
+    <h3 style="font:600 15px Inter,sans-serif;margin:18px 0 0">On-device model</h3>
     <label for="localModel">Model</label>
     <select id="localModel">
+      <option value="auto" selected>Auto (recommended): the best model your computer can run quickly</option>
       <option value="onnx-community/Qwen2.5-0.5B-Instruct">Fast: Qwen2.5 0.5B (≈0.5 GB download)</option>
       <option value="onnx-community/Qwen2.5-1.5B-Instruct">Better: Qwen2.5 1.5B (≈1 GB download, slower)</option>
     </select>
     <p class="hint">Downloads once, then runs offline from your browser's cache. It's much faster in Chrome or Edge with WebGPU.</p>
-    <h3 style="font:600 15px Inter,sans-serif;margin:22px 0 0">API mode</h3>
+    <h3 style="font:600 15px Inter,sans-serif;margin:22px 0 0">Optional: use an API key</h3>
     <label for="provider">Provider</label>
     <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI (ChatGPT)</option><option value="gemini">Google (Gemini)</option></select>
     <label for="model">Model (optional)</label>
@@ -671,7 +673,12 @@ function cleanGen(s) {
 }
 
 async function localHumanize(text, genre, onStep) {
-  const gen = await loadGenerator($("localModel").value, onStep);
+  let id = $("localModel").value;
+  if (id === "auto") {
+    const gpu = !!navigator.gpu && !!(await navigator.gpu.requestAdapter().catch(() => null));
+    id = gpu ? "onnx-community/Qwen2.5-1.5B-Instruct" : "onnx-community/Qwen2.5-0.5B-Instruct";
+  }
+  const gen = await loadGenerator(id, onStep);
   const rounds = +$("rounds").value, target = +$("target").value;
   const style = GENRES[genre].hint || "natural, everyday writing";
   let current = text, best = { text, score: (await fullAnalyze(text, genre)).overall };
@@ -752,7 +759,7 @@ function renderTips(a) {
 }
 
 /* ======================================================= state & events */
-let genre = "general", mode = "quick", inA = null, outText = "";
+let genre = "general", mode = "local", inA = null, outText = "";
 
 for (const [k, v] of Object.entries(GENRES)) {
   const b = document.createElement("button"); b.type = "button"; b.dataset.g = k; b.textContent = v.label; b.setAttribute("aria-pressed", k === genre);
@@ -796,7 +803,7 @@ async function renderOut() {
   const [o, i] = await Promise.all([fullAnalyze(outText, genre), fullAnalyze($("input").value, genre)]);
   renderDetectors($("outDet"), o, i.n >= 40 ? i : null);
   if (mode === "quick" && i.n >= 40 && i.overall - o.overall < 8) $("err").innerHTML =
-    `<span style="color:var(--muted)">Quick mode made light edits only. This text needs its sentences fully rewritten, so switch to <b>Deep · on-device</b> (free) or <b>Deep · API</b>.</span>`;
+    `<span style="color:var(--muted)">Instant mode made light edits only. This text needs its sentences fully rewritten, so use <b>Full rewrite</b>.</span>`;
 }
 
 $("go").onclick = async () => {
@@ -807,13 +814,20 @@ $("go").onclick = async () => {
     if (mode === "quick") { outText = quickHumanize(t, genre); }
     else if (mode === "local") {
       btn.innerHTML = `<span class="spin"></span>Loading model…`;
-      outText = await localHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`);
+      try { outText = await localHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`); }
+      catch (e) {
+        if (!/Couldn't (?:download|load)/.test(e.message)) throw e;
+        outText = quickHumanize(t, genre); await renderOut();
+        $("err").innerHTML = `<span style="color:var(--muted)">${html(e.message)} I used <b>Instant</b> mode instead, which only makes light edits.</span>`;
+        return;
+      }
     }
     else {
       btn.innerHTML = `<span class="spin"></span>Working…`;
       outText = await deepHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`);
     }
     await renderOut();
+    $("firstRun").textContent = "";
   } catch (e) { $("err").textContent = e.message; }
   finally { btn.disabled = false; btn.textContent = "Humanize →"; }
 };
