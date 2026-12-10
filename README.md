@@ -38,7 +38,7 @@ A hackable toolkit for exploring how AI-text detectors (GPTZero, Turnitin, Origi
 ## Install
 
 ```bash
-git clone https://github.com/<you>/detector-lab
+git clone https://github.com/aaniyadhakalll-ship-it/detector-lab
 cd detector-lab
 pip install -e .                 # core: zero dependencies
 pip install -e ".[perplexity]"   # optional: torch + transformers for GPT-2 perplexity
