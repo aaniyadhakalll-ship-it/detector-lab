@@ -197,7 +197,10 @@
     <input id="key" type="password" autocomplete="off" placeholder="Paste your key">
     <label style="display:flex;gap:8px;align-items:center;font-weight:500;color:var(--ink)"><input type="checkbox" id="remember" style="width:auto"> Remember on this device</label>
     <label for="rounds">Max rewrite rounds</label>
-    <select id="rounds"><option>2</option><option selected>3</option><option>5</option></select>
+    <select id="rounds"><option>2</option><option>3</option><option selected>5</option><option>8</option></select>
+    <label for="target">Stop when the average estimate is at or below: <span id="targetVal">10</span>%</label>
+    <input id="target" type="range" min="0" max="40" value="10" style="padding:0">
+    <p class="hint">Lower targets take more rounds, and real detectors may still disagree.</p>
     <label for="voice">Match a voice (optional)</label>
     <textarea id="voice" placeholder="Paste a few paragraphs of human writing to imitate, such as your own older work."></textarea>
     <p class="hint">The style is copied but never the wording. Any draft that repeats 8+ words in a row from this sample is thrown away.</p>
@@ -310,7 +313,7 @@ async function lmScore(text) {
     ppl: ppl(toks), top10: top10(toks),
     top1: toks.filter(x => x.rank < 1).length / toks.length,
     sentPplCV: sentPpl.length > 1 ? sd(sentPpl) / mean(sentPpl) : 0.5,
-    sentTop10: groups.map(top10), toks,
+    sentTop10: groups.map(top10), sentText: groups.map(g => g.map(x => x.str).join("").trim()), toks,
   };
   LM.cache.set(key, r);
   return r;
@@ -488,6 +491,7 @@ async function deepHumanize(text, genre, onStep) {
   const key = $("key").value.trim(); if (!key) throw new Error("Add your API key in ⚙ AI settings, or switch to Quick mode.");
   const provider = $("provider").value, model = $("model").value.trim(), rounds = +$("rounds").value, voice = $("voice").value.trim();
   const banned = [...new Set([...AI_TELLS, ...Object.values(FINGERPRINTS).flat()])].join(", ");
+  const target = +$("target").value;
   let current = text, best = { text, score: (await fullAnalyze(text, genre)).overall };
   for (let r = 1; r <= rounds; r++) {
     const a = await fullAnalyze(current, genre);
@@ -496,7 +500,9 @@ async function deepHumanize(text, genre, onStep) {
       GENRES[genre].hint && `Target style: ${GENRES[genre].hint}.`,
       voice && `Here is a sample of human writing. Imitate its rhythm, vocabulary and punctuation habits, but do NOT reuse its wording or content:\n<voice>\n${voice}\n</voice>`,
       "Problems in the current draft to fix:\n" + (a.tips.length ? a.tips.map(t => "- " + t.replace(/<[^>]+>/g, "")).join("\n") : "- Make it read more naturally."),
-      "Vary sentence length a lot: some very short sentences, some long ones. Avoid formal transitions at the start of sentences.",
+      a.lm && a.lm.sentText.length ? "These sentences are the most predictable, so rewrite them most heavily, with less obvious word choices and more specific details:\n" +
+        a.lm.sentText.map((s, i) => [a.lm.sentTop10[i], s]).sort((x, y) => y[0] - x[0]).slice(0, 3).map(([, s]) => "- " + s).join("\n") : "",
+      "Vary sentence length a lot: include at least one very short sentence (under 6 words) and one long one (over 30 words). Avoid formal transitions at the start of sentences. Prefer concrete, specific wording over generic phrasing.",
       `Never use these words or phrases: ${banned}.`,
       `<draft>\n${current}\n</draft>`,
     ].filter(Boolean).join("\n\n");
@@ -505,7 +511,8 @@ async function deepHumanize(text, genre, onStep) {
     current = draft;
     const s = (await fullAnalyze(draft, genre)).overall;
     if (s < best.score) best = { text: draft, score: s };
-    if (s <= 20) break;
+    onStep(`Round ${r}: ${s}%`);
+    if (s <= target) break;
   }
   const polished = quickHumanize(best.text, genre);
   return (await fullAnalyze(polished, genre)).overall <= best.score ? polished : best.text;
@@ -622,6 +629,7 @@ function toast(m) { const el = $("toast"); el.textContent = m; el.classList.add(
 /* settings */
 function openDrawer() { $("drawer").classList.add("open"); }
 $("openSettings").onclick = openDrawer;
+$("target").oninput = e => $("targetVal").textContent = e.target.value;
 $("closeSettings").onclick = () => $("drawer").classList.remove("open");
 $("drawer").onclick = e => { if (e.target.id === "drawer") $("drawer").classList.remove("open"); };
 function saveSettings() { try { if ($("remember").checked) { localStorage.setItem("dl_key", $("key").value); localStorage.setItem("dl_provider", $("provider").value); } else { localStorage.removeItem("dl_key"); } } catch (e) {} }
