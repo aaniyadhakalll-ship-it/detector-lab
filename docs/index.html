@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>golden hour</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,400;1,500&family=Jost:wght@300;400;500&family=Chakra+Petch:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a night drive through the city: real, moody, glamorous.
+   IDEA: a car dashboard at night, with the skyline outside the windshield.
+   PICTURE: a real night skyline photo under a dark gradient, and a gold speedometer as the timer.
+   COLOUR and TYPE: black, champagne gold, a touch of tail-light red. Cormorant italic, Jost, Chakra Petch for the dash numbers.
+   LAYOUT: one tinted-glass card centred over the photo: gauge, prompt, input. Results are a lap sheet. */
+:root{color-scheme:dark;--ink:#f3e7d3;--soft:#b8a88f;--gold:#d8b46a;--gold2:#f5dea6;--red:#ff4d4d;
+ --glass:rgba(12,10,9,.58);--line:rgba(216,180,106,.28)}
+*{box-sizing:border-box;min-width:0}
+html,body{min-height:100%;margin:0}
+body{color:var(--ink);font:16px/1.55 Jost,"Avenir Next",system-ui,sans-serif;overflow-x:clip;background:#070605}
+.bg{position:fixed;inset:0;z-index:-1;background:
+ linear-gradient(180deg,rgba(5,4,4,.92) 0%,rgba(8,6,5,.55) 30%,rgba(10,7,5,.35) 55%,rgba(5,4,3,.9) 100%),
+ radial-gradient(90% 60% at 50% 100%,rgba(200,140,60,.18),transparent 70%),
+ url("city.jpg") center 62%/cover no-repeat;filter:saturate(1.05)}
+.stripe{height:6px;background:linear-gradient(180deg,var(--gold) 0 2px,transparent 2px 4px,var(--gold) 4px 6px);opacity:.75}
+.wrap{max-width:820px;margin:0 auto;padding:clamp(18px,3vw,34px) max(4vw,14px) 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.logo{font:italic 500 clamp(30px,5vw,44px)/1.05 "Cormorant Garamond",Georgia,serif;margin:0;
+ background:linear-gradient(100deg,#b9893a,var(--gold2) 45%,#c99a4c 75%,var(--gold2));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 30px rgba(245,222,166,.15)}
+.hud{display:flex;gap:16px;font:500 14px "Chakra Petch",monospace;letter-spacing:.04em;color:var(--soft)}
+.hud b{color:var(--gold2);font-weight:500}
+.card{margin-top:clamp(16px,3vw,30px);background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:clamp(20px,4vw,38px);
+ backdrop-filter:blur(14px) saturate(1.1);-webkit-backdrop-filter:blur(14px) saturate(1.1);box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(245,222,166,.12);text-align:center}
+.gauge{width:min(260px,70vw);margin:0 auto 4px;display:block}
+.gauge .tk{stroke:rgba(243,231,211,.55)}.gauge .tk.red{stroke:var(--red)}
+.gauge text{font:500 11px "Chakra Petch",monospace;fill:var(--soft)}
+.gauge .read{font:500 30px "Chakra Petch",monospace;fill:var(--ink)}
+.gauge .unit{font:400 10px "Chakra Petch",monospace;fill:var(--soft);letter-spacing:.2em}
+#needle{transition:transform .12s linear;transform-origin:130px 130px}
+.gauge.low .read{fill:var(--red)}
+.cat{display:inline-block;margin-top:2px;font:500 12px "Chakra Petch",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);border:1px solid var(--line);border-radius:99px;padding:4px 12px}
+h2.prompt{font:italic 500 clamp(32px,6vw,50px)/1.05 "Cormorant Garamond",Georgia,serif;margin:14px auto 22px;max-width:16ch;text-wrap:balance;text-shadow:0 2px 20px rgba(0,0,0,.6)}
+form{display:flex;gap:10px;max-width:560px;margin:0 auto;flex-wrap:wrap;justify-content:center}
+input[type=text]{flex:1 1 250px;font:16px Jost,sans-serif;color:var(--ink);background:rgba(0,0,0,.45);border:1px solid var(--line);border-radius:14px;padding:14px 18px;min-height:52px;outline:none;transition:border-color .2s,box-shadow .2s}
+input[type=text]::placeholder{color:#7d705f}
+input[type=text]:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(216,180,106,.16)}
+input.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+button{font:500 15px Jost,sans-serif;min-height:50px;padding:0 24px;border-radius:14px;cursor:pointer;border:1px solid var(--line);color:var(--ink);background:rgba(0,0,0,.35);transition:transform .15s,border-color .2s}
+button:hover{transform:translateY(-1px);border-color:var(--gold)}button:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
+button.gold{border:0;color:#221608;background:linear-gradient(135deg,#a97a2e,#f3d79a 45%,#c3923f 75%,#f6e2b0);box-shadow:0 8px 26px rgba(216,180,106,.22)}
+.msg{min-height:26px;margin:12px 0 0;color:#ff8a8a;font-size:15px}
+.reveal{max-width:540px;margin:0 auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:18px 0}
+.tier{font:italic 500 38px/1.05 "Cormorant Garamond",serif;margin:0 0 4px}
+.pts{font:500 14px "Chakra Petch",monospace;letter-spacing:.06em;color:var(--soft)}
+.ya{margin:10px 0 0;font-size:17px}
+.alts{margin:14px 0 0;color:var(--soft);font-size:14px}
+.alts span{display:inline-block;margin:6px 4px 0;padding:4px 12px;border-radius:99px;border:1px solid var(--line);color:var(--ink);background:rgba(0,0,0,.3)}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+.intro{max-width:500px;margin:6px auto 0;color:#d9ccb7;font-size:17px}
+.legend{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;max-width:640px;margin:24px auto 0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--line)}
+.legend div{background:rgba(10,8,7,.7);padding:12px 6px;font-size:13px;color:var(--soft)}
+.legend b{display:block;font:500 22px/1.1 "Chakra Petch",monospace}
+.bars{display:flex;gap:3px;justify-content:center;margin-top:7px}.pts .bars{display:inline-flex;margin:0 0 0 8px;vertical-align:middle}
+.bars i{width:14px;height:5px;border-radius:2px;background:rgba(243,231,211,.15);display:block}
+.bars i.on{background:currentColor}
+.scale{display:flex;justify-content:space-between;max-width:640px;margin:8px auto 0;font:500 11px "Chakra Petch",monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.scale span:first-child::before{content:"← "}.scale span:last-child::after{content:" →"}
+.stats{display:flex;gap:28px;justify-content:center;margin-top:22px;color:var(--soft);font-size:13px;flex-wrap:wrap}
+.stats b{display:block;font:500 26px/1.1 "Chakra Petch",monospace;color:var(--ink)}
+.toggle{display:inline-flex;align-items:center;gap:10px;margin-top:16px;color:var(--soft);font-size:14px;cursor:pointer;min-height:44px}
+.toggle input{width:18px;height:18px;accent-color:#c99a4c}
+.big{font:500 clamp(64px,14vw,100px)/1 "Chakra Petch",monospace;margin:0;color:var(--gold2);text-shadow:0 0 40px rgba(245,222,166,.25)}
+.big small{font-size:.3em;color:var(--soft)}
+.rank{font:italic 500 30px/1.1 "Cormorant Garamond",serif;margin:6px 0 0}
+ol.tracks{list-style:none;padding:0;margin:22px auto 0;max-width:600px;text-align:left;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:rgba(0,0,0,.3)}
+ol.tracks li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:baseline;padding:12px 16px;border-top:1px solid var(--line)}
+ol.tracks li:first-child{border-top:0}
+.tn{white-space:nowrap;font:500 12px "Chakra Petch",monospace;color:var(--gold);letter-spacing:.06em}
+.tq{font-size:13px;color:var(--soft)}.ta{font-size:16px}
+.tp{font:500 13px "Chakra Petch",monospace;white-space:nowrap;text-align:right}
+.tp em{display:block;font:italic 16px "Cormorant Garamond",serif}
+.t0{color:#cfc3b0}.t1{color:#9fc1ff}.t2{color:#ffb070}.t3{color:var(--gold)}.t4{color:var(--gold2);text-shadow:0 0 14px rgba(245,222,166,.5)}
+.miss{color:var(--soft);opacity:.7}
+.foot{text-align:center;color:#9c8f7b;font-size:13px;margin-top:26px;text-shadow:0 1px 8px #000}
+.hide{display:none!important}
+@media(max-width:600px){.legend{grid-template-columns:repeat(2,minmax(0,1fr))}.legend div:last-child{grid-column:span 2}.hud{gap:12px}
+ ol.tracks li{grid-template-columns:46px minmax(0,1fr) auto;padding:11px 12px}}
+@media(prefers-reduced-motion:reduce){#needle{transition:none}input.shake{animation:none}}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<div class="stripe" aria-hidden="true"></div>
+<div class="wrap">
+ <header>
+  <h1 class="logo">golden hour</h1>
+  <div class="hud" id="hud"></div>
+ </header>
+
+ <main class="card">
+  <svg class="gauge" id="gauge" viewBox="0 0 260 196" aria-hidden="true">
+   <defs><linearGradient id="arc" x1="0" x2="1"><stop offset="0" stop-color="#a97a2e"/><stop offset=".6" stop-color="#f5dea6"/><stop offset="1" stop-color="#d8b46a"/></linearGradient></defs>
+   <g id="ticks"></g>
+   <path id="track" fill="none" stroke="rgba(243,231,211,.1)" stroke-width="6" stroke-linecap="round"/>
+   <path id="fill" fill="none" stroke="url(#arc)" stroke-width="6" stroke-linecap="round"/>
+   <g id="needle"><line x1="130" y1="130" x2="130" y2="40" stroke="#ff4d4d" stroke-width="2.5" stroke-linecap="round"/><line x1="130" y1="130" x2="130" y2="148" stroke="#ff4d4d" stroke-width="2.5" stroke-linecap="round"/></g>
+   <circle cx="130" cy="130" r="8" fill="#14110e" stroke="#d8b46a" stroke-width="1.5"/>
+   <text class="read" id="read" x="130" y="186" text-anchor="middle">25</text>
+  </svg>
+
+  <div id="vStart">
+   <p class="intro">Seven laps a round. Every prompt has loads of right answers, but the obvious ones barely count. Go rare to win.</p>
+   <div class="legend" id="legend"></div>
+   <div class="scale"><span>obvious answer</span><span>rarest answer</span></div>
+   <div class="row"><button class="gold" id="startBtn">Start your engine</button></div>
+   <label class="toggle"><input type="checkbox" id="chill"> No-timer mode (cruise control)</label>
+   <div class="stats" id="stats"></div>
+  </div>
+
+  <div id="vPlay" class="hide">
+   <span class="cat" id="cat"></span>
+   <h2 class="prompt" id="prompt"></h2>
+   <form id="form" autocomplete="off">
+    <input type="text" id="ans" placeholder="type your answer…" aria-label="Your answer" autocapitalize="off" spellcheck="false">
+    <button class="gold" type="submit">Go</button>
+    <button type="button" id="skipBtn">Skip</button>
+   </form>
+   <p class="msg" id="msg" aria-live="polite"></p>
+  </div>
+
+  <div id="vReveal" class="hide">
+   <h2 class="prompt" id="rPrompt" style="margin-bottom:16px"></h2>
+   <div class="reveal">
+    <p class="tier" id="rTier"></p>
+    <div class="pts" id="rPts"></div>
+    <p class="ya" id="rYour"></p>
+    <div class="alts" id="rAlts"></div>
+   </div>
+   <div class="row"><button class="gold" id="nextBtn">Next lap</button></div>
+  </div>
+
+  <div id="vEnd" class="hide">
+   <p class="big" id="eScore"></p>
+   <p class="rank" id="eRank"></p>
+   <ol class="tracks" id="eTracks"></ol>
+   <div class="row">
+    <button class="gold" id="againBtn">Race again</button>
+    <button id="copyBtn">Copy my result</button>
+   </div>
+   <p class="msg" id="copyMsg" style="color:var(--soft)"></p>
+  </div>
+ </main>
+ <p class="foot">Unlimited rounds. A prompt won't come back until you've seen all <span id="total"></span>.</p>
+</div>
+
+<script src="questions.js"></script>
+<script>
+{
+const TIERS=[
+ {name:"Basic",pts:10,heart:"⚪"},
+ {name:"Not Bad",pts:30,heart:"🔵"},
+ {name:"Rare",pts:60,heart:"🟠"},
+ {name:"Ultra Rare",pts:85,heart:"🟡"},
+ {name:"Legendary",pts:100,heart:"🏁"}];
+const bars=n=>`<span class="bars">${[0,1,2,3,4].map(i=>`<i class="${i<=n?"on t"+n:""}"></i>`).join("")}</span>`;
+const RANKS=[[600,"queen of the city"],[450,"street racer"],[300,"night driver"],[150,"learner's permit"],[0,"stuck in traffic"]];
+const ROUND=7, SECONDS=25;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mem={};
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return mem[k]??d}},
+ set(k,v){mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- speedometer ---------- */
+const CX=130,CY=130,R=96,A0=-120,A1=120;
+const pt=(a,r)=>{const t=(a-90)*Math.PI/180;return[CX+r*Math.cos(t),CY+r*Math.sin(t)]};
+const arc=(a,b,r)=>{const[x0,y0]=pt(a,r),[x1,y1]=pt(b,r);return`M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${b-a>180?1:0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`};
+$("track").setAttribute("d",arc(A0,A1,R));
+let tk="";for(let s=0;s<=SECONDS;s++){const a=A0+(A1-A0)*s/SECONDS;const major=s%5===0;const[x0,y0]=pt(a,R-10),[x1,y1]=pt(a,R-(major?22:15));
+ tk+=`<line class="tk${s<=5?" red":""}" x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke-width="${major?2:1}"/>`;
+ if(major){const[tx,ty]=pt(a,R-34);tk+=`<text x="${tx.toFixed(1)}" y="${(ty+4).toFixed(1)}" text-anchor="middle"${s<=5?' style="fill:#ff4d4d"':""}>${s}</text>`}}
+$("ticks").innerHTML=tk;
+function gauge(frac,label){frac=Math.max(0,Math.min(1,frac));const a=A0+(A1-A0)*frac;
+ $("fill").setAttribute("d",frac>0.002?arc(A0,a,R):"");$("needle").style.transform=`rotate(${a}deg)`;$("read").textContent=label}
+
+/* ---------- question bank ---------- */
+const hash=s=>{let h=5381;for(const c of s)h=(h*33+c.charCodeAt(0))>>>0;return h.toString(36)};
+const norm=s=>{
+ let t=String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"")
+  .replace(/\+/g,"plus").replace(/#/g,"sharp").replace(/&/g,"and").replace(/['’`]/g,"")
+  .replace(/[^a-z0-9]+/g," ").trim().replace(/^(the|a|an) /,"");
+ t=t.replace(/ /g,"");
+ if(t.length>4&&t.endsWith("ies"))t=t.slice(0,-3)+"y";
+ else if(t.length>4&&t.endsWith("oes"))t=t.slice(0,-2);
+ else if(t.length>3&&t.endsWith("s")&&!t.endsWith("ss"))t=t.slice(0,-1);
+ return t};
+const titleCase=s=>s.replace(/\b([a-z])/g,(m,c)=>c.toUpperCase());
+const BANK=(window.DC_QUESTIONS||[]).map(q=>{
+ const [cat,prompt,...tiers]=q;const map=new Map();const answers=[];
+ tiers.forEach((str,ti)=>{str.split(";").map(x=>x.trim()).filter(Boolean).forEach(item=>{
+  const aliases=item.split("|").map(x=>x.trim()).filter(Boolean);
+  const a={label:aliases[0],tier:ti};answers.push(a);
+  aliases.forEach(al=>{const k=norm(al);if(k&&!map.has(k))map.set(k,a)})})});
+ return {id:hash(prompt),cat,prompt,map,answers}});
+$("total").textContent=BANK.length;
+function lev(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;
+ let prev=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){const cur=[i];let best=i;
+  for(let j=1;j<=b.length;j++){cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));best=Math.min(best,cur[j])}
+  if(best>max)return max+1;prev=cur}
+ return prev[b.length]}
+function match(q,input){
+ const k=norm(input);if(!k)return null;
+ if(q.map.has(k))return q.map.get(k);
+ const max=k.length<5?0:k.length<9?1:2;if(!max)return null;
+ let best=null,bd=max+1;
+ for(const [key,a] of q.map){const d=lev(k,key,max);if(d<bd){bd=d;best=a}}
+ return bd<=max?best:null}
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function pickRound(){
+ const valid=new Set(BANK.map(q=>q.id));
+ let seen=new Set(store.get("gh_seen",[]).filter(id=>valid.has(id)));
+ let picks=shuffle(BANK.filter(q=>!seen.has(q.id))).slice(0,ROUND);
+ if(picks.length<ROUND){
+  const have=new Set(picks.map(q=>q.id));
+  const rest=shuffle(BANK.filter(q=>!have.has(q.id))).slice(0,ROUND-picks.length);
+  picks=picks.concat(rest);seen=new Set(rest.map(q=>q.id));
+ }else picks.forEach(q=>seen.add(q.id));
+ store.set("gh_seen",[...seen]);
+ return picks}
+
+/* ---------- game ---------- */
+let round=[],idx=0,results=[],timer=null,locked=false;
+const views=["vStart","vPlay","vReveal","vEnd"];
+const show=v=>views.forEach(x=>$(x).classList.toggle("hide",x!==v));
+const score=()=>results.reduce((s,r)=>s+r.pts,0);
+function hud(){$("hud").innerHTML=round.length?`<span>LAP <b>${Math.min(idx+1,ROUND)}/${ROUND}</b></span><span><b>${score()}</b> PTS</span>`:""}
+$("legend").innerHTML=TIERS.map((t,i)=>`<div><b class="t${i}">${t.pts}</b>${t.name}${bars(i)}</div>`).join("");
+function renderStats(){
+ const s=store.get("gh_stats",{games:0,best:0,master:0});
+ const left=Math.max(0,BANK.length-store.get("gh_seen",[]).length);
+ $("stats").innerHTML=`<div><b>${s.games}</b>races</div><div><b>${s.best}</b>best score</div><div><b>${s.master}</b>legendary answers</div><div><b>${left}</b>fresh prompts</div>`}
+$("chill").checked=store.get("gh_chill",false);
+$("chill").onchange=e=>store.set("gh_chill",e.target.checked);
+
+function start(){round=pickRound();idx=0;results=[];ask()}
+function ask(){
+ const q=round[idx];locked=false;
+ $("cat").textContent=q.cat;$("prompt").textContent=q.prompt;$("msg").textContent="";
+ $("ans").value="";show("vPlay");hud();setTimeout(()=>$("ans").focus(),30);
+ clearInterval(timer);$("gauge").classList.remove("low");
+ if($("chill").checked){gauge(1,"∞");return}
+ gauge(1,SECONDS);const t0=Date.now();
+ timer=setInterval(()=>{const rem=Math.max(0,SECONDS-(Date.now()-t0)/1000);
+  gauge(rem/SECONDS,Math.ceil(rem));$("gauge").classList.toggle("low",rem<=5);
+  if(rem<=0){clearInterval(timer);finish(null,"time")}},100)}
+function finish(ans,typed){
+ if(locked)return;locked=true;clearInterval(timer);$("gauge").classList.remove("low");
+ const q=round[idx];
+ results.push({q,ans,typed,pts:ans?TIERS[ans.tier].pts:0});
+ $("rPrompt").textContent=q.prompt;
+ if(ans){const t=TIERS[ans.tier];$("rTier").className="tier t"+ans.tier;$("rTier").textContent=t.name;$("rPts").innerHTML=`+${t.pts} PTS ${bars(ans.tier)}`;
+  $("rYour").innerHTML=`You said <b>${esc(titleCase(ans.label))}</b>`;gauge((ans.tier+1)/5,"+"+t.pts)}
+ else{$("rTier").className="tier miss";$("rTier").textContent=typed==="skip"?"Pit stop":"Out of time";$("rPts").textContent="0 PTS";$("rYour").textContent="";gauge(0,"0")}
+ const rare=shuffle(q.answers.filter(a=>a.tier>=3&&a!==ans));
+ $("rAlts").innerHTML=rare.length?`Rare answers you could have said:<br>${rare.slice(0,5).map(a=>`<span>${esc(titleCase(a.label))}</span>`).join("")}`:"";
+ $("nextBtn").textContent=idx===ROUND-1?"See the finish line":"Next lap";
+ show("vReveal");hud();setTimeout(()=>$("nextBtn").focus(),30)}
+$("form").addEventListener("submit",e=>{e.preventDefault();if(locked)return;
+ const v=$("ans").value.trim();if(!v)return;
+ const a=match(round[idx],v);
+ if(a)finish(a,v);
+ else{$("msg").textContent=`"${v}" isn't on the list. Try another!`;const i=$("ans");i.classList.remove("shake");void i.offsetWidth;i.classList.add("shake");i.select()}});
+$("skipBtn").onclick=()=>finish(null,"skip");
+$("nextBtn").onclick=()=>{idx++;if(idx<ROUND)ask();else end()};
+function end(){
+ const total=score();const rank=RANKS.find(r=>total>=r[0])[1];
+ const s=store.get("gh_stats",{games:0,best:0,master:0});
+ s.games++;s.best=Math.max(s.best,total);s.master+=results.filter(r=>r.ans&&r.ans.tier===4).length;store.set("gh_stats",s);
+ $("eScore").innerHTML=`${total}<small> / 700</small>`;$("eRank").textContent=rank;
+ $("eTracks").innerHTML=results.map((r,i)=>`<li><span class="tn">LAP ${i+1}</span><span><span class="tq">${esc(r.q.prompt)}</span><br><span class="ta ${r.ans?"":"miss"}">${r.ans?esc(titleCase(r.ans.label)):(r.typed==="skip"?"skipped":"no answer")}</span></span><span class="tp ${r.ans?"t"+r.ans.tier:"miss"}"><em>${r.ans?TIERS[r.ans.tier].name:"—"}</em>${r.pts} PTS</span></li>`).join("");
+ $("copyMsg").textContent="";
+ window._share=`golden hour 🏁 ${total}/700\n${results.map(r=>r.ans?TIERS[r.ans.tier].heart:"🖤").join("")}\n${rank}`;
+ show("vEnd");round=[];hud();gauge(total/700,"FINISH");renderStats()}
+$("againBtn").onclick=start;$("startBtn").onclick=start;
+$("copyBtn").onclick=async()=>{const txt=window._share||"";
+ try{await navigator.clipboard.writeText(txt);$("copyMsg").textContent="Copied! Go paste it in the group chat."}
+ catch(e){$("copyMsg").textContent=txt}};
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!$("vReveal").classList.contains("hide")&&document.activeElement!==$("nextBtn")){e.preventDefault();$("nextBtn").click()}});
+renderStats();show("vStart");gauge(1,SECONDS);
+}
+</script>
+</body>
+</html>

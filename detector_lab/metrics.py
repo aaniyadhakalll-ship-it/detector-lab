@@ -31,6 +31,9 @@ AI_TELLS = [
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'(])")
 _WORD = re.compile(r"[A-Za-z']+")
+# real contractions only: "don't", "we're", "it's" -- not possessives like "today's"
+_CONTRACTION = re.compile(
+    r"(?:n't|'re|'ve|'ll|'d|'m)$|^(?:it|that|there|here|what|who|he|she|let|where|how)'s$")
 
 
 def split_sentences(text: str) -> list[str]:
@@ -102,7 +105,7 @@ def analyze(text: str) -> TextStats:
         ai_tell_rate=round(100 * sum(found.values()) / n, 2),
         ai_tells_found=[p for p, _ in found.most_common()],
         punctuation_variety=len(set(re.findall(r"[;:()\-—–?!\"]", text))),
-        contraction_rate=round(100 * sum("'" in w for w in toks) / n, 2),
+        contraction_rate=round(100 * sum(bool(_CONTRACTION.search(w)) for w in toks) / n, 2),
         paragraph_len_stdev=round(statistics.pstdev(para_lens), 2) if len(para_lens) > 1 else 0.0,
     )
 
