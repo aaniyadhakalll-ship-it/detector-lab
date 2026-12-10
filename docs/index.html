@@ -132,8 +132,8 @@
 <div class="toolbar">
   <div class="group"><span>Style</span><div class="seg" id="genres"></div></div>
   <div class="group"><span>Rewrite</span><div class="seg" id="modes">
-    <button type="button" data-m="quick" aria-pressed="true" title="Free, instant, runs in your browser">Quick · free</button>
-    <button type="button" data-m="deep" aria-pressed="false" title="Uses an AI model with your API key">Deep · AI</button>
+    <button type="button" data-m="quick" aria-pressed="true" title="Free and instant: swaps AI phrases and restructures some sentences, but can't fully rewrite">Quick · light edit</button>
+    <button type="button" data-m="deep" aria-pressed="false" title="Fully rewrites sentences using an AI model and your API key">Deep · full rewrite</button>
   </div></div>
 </div>
 
@@ -430,6 +430,40 @@ const SWAPS = [
   [/\bin the realm of\b/gi, "in"], [/\bunlock(s)? the\b/gi, "open$1 up the"], [/\bensures?\b/gi, m => /s$/i.test(m) ? "guarantees" : "guarantee"], [/\bmeaningful\b/gi, "useful"], [/\benhance(s)?\b/gi, "improve$1"],
 ];
 
+// plainer wording for non-academic styles
+const PLAIN = [
+  [/\bencountered\b/gi, "ran into"], [/\bseveral\b/gi, "a few"], [/\bthe necessary (\w+)/gi, "the $1 we needed"],
+  [/\bidentify\b/gi, "find"], [/\bconfirm that\b/gi, "check that"], [/\baccurately reflected\b/gi, "matched"],
+  [/\bfinaliz(?:e|ing)\b/gi, m => /ing$/i.test(m) ? "wrapping up" : "wrap up"], [/\bwere resolved\b/gi, "were fixed"],
+  [/\bprior to\b/gi, "before"], [/\bin order to\b/gi, "to"], [/\bnumerous\b/gi, "lots of"], [/\bapproximately\b/gi, "about"],
+  [/\bcommence(s|d)?\b/gi, (m, s) => "start" + (s === "d" ? "ed" : s || "")], [/\bobtained\b/gi, "got"], [/\bobtains\b/gi, "gets"], [/\bobtain\b/gi, "get"],
+  [/\bassist(s|ed)?\b/gi, (m, s) => "help" + (s || "")], [/\bindividuals\b/gi, "people"], [/\bsubsequently\b/gi, "later"],
+];
+const SUBJ = "(?:we|they|I|he|she|it|you|the team|our team)";
+
+// sentence-level restructuring: flip leading clauses, merge "X. We also Y."
+function restructure(sents, casual) {
+  const out = [];
+  let flipped = 0;
+  for (let i = 0; i < sents.length; i++) {
+    let s = sents[i];
+    // "We also reviewed X." after "We did Y."  ->  "We did Y, and also reviewed X."
+    const prev = out[out.length - 1], m = s.match(new RegExp("^(" + SUBJ + ") also (.+)$", "i"));
+    if (prev && m && new RegExp("^" + esc(m[1]) + "\\b", "i").test(prev) && words(prev).length + words(s).length < 38) {
+      out[out.length - 1] = prev.replace(/\.$/, "") + ", and also " + m[2];
+      continue;
+    }
+    // "Once X, we Y."  ->  "We Y once X."  (every other one, to vary openings)
+    const f = s.match(new RegExp("^(Once|After|Before|When|While|Until) ([^,]{6,90}), (" + SUBJ + ") ([^,]+)\\.$", "i"));
+    if (f && flipped++ % 2 === 0) s = f[3][0].toUpperCase() + f[3].slice(1) + " " + f[4] + " " + f[1].toLowerCase() + " " + f[2] + ".";
+    // "During X, we Y." -> "We Y during X."
+    const d = s.match(new RegExp("^(During|Throughout) ([^,]{4,40}), (" + SUBJ + ") ([^,]+)\\.$", "i"));
+    if (d && flipped++ % 2 === 0) s = d[3][0].toUpperCase() + d[3].slice(1) + " " + d[4] + " " + d[1].toLowerCase() + " " + d[2] + ".";
+    out.push(s);
+  }
+  return out;
+}
+
 function quickHumanize(text, genre) {
   const casual = GENRES[genre].contractions;
   const paras = text.split(/\n\s*\n/);
@@ -444,6 +478,8 @@ function quickHumanize(text, genre) {
     if (casual === false) t = t.replace(/\bdon't\b/gi, "do not").replace(/\bdoesn't\b/gi, "does not").replace(/\bcan't\b/gi, "cannot")
       .replace(/\bwon't\b/gi, "will not").replace(/\bisn't\b/gi, "is not").replace(/\baren't\b/gi, "are not").replace(/\bit's\b/gi, "it is");
     t = t.replace(/^\s*([a-z])/, c => c.toUpperCase()).replace(/([.!?]["')]?\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    if (casual !== false) for (const [re, r2] of PLAIN) t = t.replace(re, r2);
+    if (casual !== false) t = t.replace(/\bhad not\b/gi, "hadn't").replace(/\bhave not\b/gi, "haven't").replace(/\bwas not\b/gi, "wasn't").replace(/\bwere not\b/gi, "weren't");
     // vary rhythm: split a long sentence at ", and" / ", which"
     let sents = splitSentences(t);
     sents = sents.flatMap(s => {
@@ -451,6 +487,7 @@ function quickHumanize(text, genre) {
       if (w.length > 28) { const i = s.search(/, (?:and|but|which) /); if (i > 40) { const rest = s.slice(i + 2).replace(/^(and|but|which) /i, (m, c) => c.toLowerCase() === "which" ? "This " : (c[0].toUpperCase() + c.slice(1) + " ")); return [s.slice(0, i) + ".", rest[0].toUpperCase() + rest.slice(1)]; } }
       return [s];
     });
+    sents = restructure(sents, casual);
     // merge two short adjacent sentences once, to break uniformity
     for (let i = 0; i < sents.length - 1; i++) {
       const a = words(sents[i]).length, b = words(sents[i + 1]).length;
@@ -606,6 +643,8 @@ async function renderOut() {
   $("copy").disabled = false;
   const [o, i] = await Promise.all([fullAnalyze(outText, genre), fullAnalyze($("input").value, genre)]);
   renderDetectors($("outDet"), o, i.n >= 40 ? i : null);
+  if (mode === "quick" && i.n >= 40 && i.overall - o.overall < 8) $("err").innerHTML =
+    `<span style="color:var(--muted)">Quick mode made light edits only. This text needs its sentences fully rewritten, so switch to <b>Deep · full rewrite</b>.</span>`;
 }
 
 $("go").onclick = async () => {
