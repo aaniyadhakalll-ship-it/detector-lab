@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "detector-lab"
+version = "0.1.0"
+description = "Measure the signals AI-text detectors use, and rewrite text against them."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+perplexity = ["torch", "transformers"]
+
+[project.scripts]
+detector-lab = "detector_lab.cli:main"
+
+[tool.setuptools]
+packages = ["detector_lab"]
