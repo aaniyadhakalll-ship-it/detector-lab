@@ -178,7 +178,7 @@
 <section class="tips" id="tipsBox">
   <h2>What's giving it away</h2>
   <ul id="tips"><li class="hint" style="list-style:none;margin-left:-18px">Paste some text to see specific suggestions.</li></ul>
-  <div class="legend"><span><i style="background:var(--red-soft);border:1px solid var(--red)"></i>Heatmap: likely flagged</span><span><i style="background:var(--amber-soft);border:1px solid var(--amber)"></i>borderline</span><span>Detector scores are <b>estimates</b> modelled on each tool's published approach, not its real result.</span></div>
+  <div class="legend"><span><i style="background:var(--red-soft);border:1px solid var(--red)"></i>Heatmap: the AI's #1 guess / likely flagged</span><span><i style="background:var(--amber-soft);border:1px solid var(--amber)"></i>in its top 10 / borderline</span><span id="lmStatus"></span><span>Detector scores are <b>estimates</b> modelled on each tool's published approach, not its real result.</span></div>
 </section>
 
 <footer>Detector Lab is an open-source hobby project. Analysis runs in your browser, and your text is only sent to an AI provider if you use Deep mode. <a href="https://github.com/aaniyadhakalll-ship-it/detector-lab">Source on GitHub</a>.</footer>
@@ -223,7 +223,7 @@ const DETECTORS = [
   { id:"copyleaks",   name:"Copyleaks",   how:"model fingerprints" },
 ];
 
-const AI_TELLS = ["delve","delves","delving","tapestry","testament to","in today's","ever-evolving","ever-changing","landscape","realm","navigate the","navigating the","it is important to note","it's important to note","it is worth noting","it's worth noting","furthermore","moreover","additionally","in conclusion","overall,","in summary","crucial","pivotal","multifaceted","nuanced","foster","fosters","fostering","leverage","leverages","leveraging","underscore","underscores","showcase","showcasing","seamless","seamlessly","robust","holistic","vibrant","intricate","embark","unlock","unleash","elevate","plays a crucial role","plays a vital role","a myriad of","whether you're","when it comes to","at the end of the day","serves as","stands as","game-changer","paradigm","transformative"];
+const AI_TELLS = ["delve","delves","delving","tapestry","testament to","in today's","ever-evolving","ever-changing","landscape","realm","navigate the","navigating the","it is important to note","it's important to note","it is worth noting","it's worth noting","furthermore","moreover","additionally","in conclusion","overall,","in summary","crucial","pivotal","multifaceted","nuanced","foster","fosters","fostering","leverage","leverages","leveraging","underscore","underscores","showcase","showcasing","seamless","seamlessly","robust","holistic","vibrant","intricate","embark","unlock","unleash","elevate","plays a crucial role","plays a vital role","a myriad of","whether you're","when it comes to","at the end of the day","serves as","stands as","game-changer","paradigm","transformative","hope this email finds you well","esteemed","proven track record","valuable addition","excited to share","journey","let's dive in","comprehensive guide","strike a balance","ushered in","profound","timeless","cutting-edge","unprecedented","fundamentally","onward and upward","don't hesitate to reach out","continued hard work","dynamic field","masterfully","elusive","harness the full potential","not without its challenges","it is crucial","growth mindset","perfect companion","elevate your","a range of","continues to shape","rich tapestry","both challenging and","incredibly rewarding","i am confident that","align with","aligns with"];
 const GENERIC = ["enhance","ensure","various","significant","significantly","innovative","efficient","efficiency","valuable","essential","comprehensive","effective","effectively","dynamic","key","vital","optimize","utilize","facilitate","streamline","impactful","insights","meaningful","landscape","innovation","growth","potential","approach","framework","ultimately","overall","notably","enabling","empower"];
 const FINGERPRINTS = {
   ChatGPT:["delve","delve into","tapestry","testament to","in today's fast-paced","ever-evolving","it's important to note","it is important to note","in conclusion","game-changer","unlock the","unleash","embark on","navigate the complexities","in the realm of","plays a pivotal role","plays a crucial role","foster","elevate","seamlessly","dive into","bustling","beacon","the intricacies of","a myriad of","at its core"],
@@ -260,6 +260,62 @@ function countPhrases(text, list) {
   return { hits, total };
 }
 
+/* ======================================================= language-model check (runs in the browser) */
+// GPT-2 scores how predictable every word is. AI text is unusually predictable:
+// most of its words are among the model's top-10 guesses (the GLTR method), and
+// its perplexity is low and flat across sentences (the method GPTZero describes).
+const LM = { state: "idle", tok: null, model: null, cache: new Map(), listeners: [] };
+const MAX_TOKENS = 400;
+function lmStatus(s, msg) { LM.state = s; LM.msg = msg || ""; LM.listeners.forEach(f => f()); }
+async function lmLoad() {
+  if (LM.state !== "idle") return;
+  lmStatus("loading", "Downloading AI-detection model (≈40 MB, one time)…");
+  try {
+    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1");
+    T.env.allowLocalModels = false;
+    LM.tok = await T.AutoTokenizer.from_pretrained("Xenova/gpt2");
+    LM.model = await T.AutoModelForCausalLM.from_pretrained("Xenova/gpt2", { dtype: "q8" });
+    lmStatus("ready");
+  } catch (e) { console.warn("LM load failed", e); lmStatus("failed", "AI model unavailable, so using phrase-based estimates only."); }
+}
+async function lmScore(text) {
+  if (LM.state !== "ready") return null;
+  const key = text.slice(0, 4000);
+  if (LM.cache.has(key)) return LM.cache.get(key);
+  const enc = await LM.tok(text, { truncation: true, max_length: MAX_TOKENS });
+  const ids = Array.from(enc.input_ids.data, Number);
+  if (ids.length < 12) return null;
+  const out = await LM.model(enc);
+  const [, T, V] = out.logits.dims, L = out.logits.data;
+  const toks = [];
+  for (let t = 0; t < T - 1; t++) {
+    const off = t * V, target = ids[t + 1], tl = L[off + target];
+    let mx = -Infinity; for (let v = 0; v < V; v++) if (L[off + v] > mx) mx = L[off + v];
+    let se = 0, rank = 0;
+    for (let v = 0; v < V; v++) { const x = L[off + v]; se += Math.exp(x - mx); if (x > tl) rank++; }
+    toks.push({ id: target, logp: tl - mx - Math.log(se), rank });
+  }
+  // group tokens into sentences using decoded text
+  const sentGroups = [[]];
+  for (const tk of toks) {
+    tk.str = LM.tok.decode([tk.id]);
+    sentGroups[sentGroups.length - 1].push(tk);
+    if (/[.!?]["')]?\s*$/.test(tk.str)) sentGroups.push([]);
+  }
+  const groups = sentGroups.filter(g => g.length >= 4);
+  const ppl = g => Math.exp(-mean(g.map(x => x.logp)));
+  const top10 = g => g.filter(x => x.rank < 10).length / g.length;
+  const sentPpl = groups.map(ppl);
+  const r = {
+    ppl: ppl(toks), top10: top10(toks),
+    top1: toks.filter(x => x.rank < 1).length / toks.length,
+    sentPplCV: sentPpl.length > 1 ? sd(sentPpl) / mean(sentPpl) : 0.5,
+    sentTop10: groups.map(top10), toks,
+  };
+  LM.cache.set(key, r);
+  return r;
+}
+
 /* ======================================================= analysis */
 function sentenceScore(s, meanLen) {
   const w = words(s), n = Math.max(w.length, 1);
@@ -275,7 +331,7 @@ function sentenceScore(s, meanLen) {
   return clamp(x);
 }
 
-function analyze(text, genre) {
+function analyze(text, genre, lm = null) {
   const p = GENRES[genre].p;
   const sents = splitSentences(text), toks = words(text), n = Math.max(toks.length, 1);
   const lens = sents.map(s => words(s).length), m = mean(lens);
@@ -299,14 +355,33 @@ function analyze(text, genre) {
   const F = clamp(Math.max(...Object.values(models).map(x => x.rate)) / 15);
   const P = paras.length > 1 ? 1 - sq(paraSd, 15, 6) : .5;
   const C = p && p.contr < .2 ? 0 : 1 - sq(contr, p ? .5 * p.contr : 1, .4);
-  const flagged = sentScores.filter(x => x >= .45).length / Math.max(sentScores.length, 1);
+  // AI rarely writes very short (<9 words) or very long (>30 words) sentences
+  const E = sents.length >= 3 ? clamp((Math.min(...lens) >= 9 ? .6 : Math.min(...lens) >= 6 ? .25 : 0) + (Math.max(...lens) <= 30 ? .4 : 0)) : .5;
+  let flagged = sentScores.filter(x => x >= .45).length / Math.max(sentScores.length, 1);
 
-  const est = {
-    gptzero:     .45 * B + .25 * G + .2 * T + .1 * P,
-    turnitin:    .4 * flagged + .3 * T + .15 * S + .15 * B,
-    originality: Math.pow(clamp(.35 * T + .3 * B + .2 * G + .15 * F), .7),
-    zerogpt:     .6 * flagged + .3 * B + .1 * C,
-    copyleaks:   .45 * F + .3 * T + .15 * S + .1 * G,
+  // language-model signals (1 = AI-like)
+  let M = null;
+  if (lm) {
+    const pred = sq(lm.top10, .66, .04);                         // share of words in GPT-2's top-10 guesses
+    const low = 1 - sq(Math.log(lm.ppl), Math.log(38), .22);      // low perplexity
+    const flat = 1 - sq(lm.sentPplCV, .45, .1);                    // perplexity barely changes sentence to sentence
+    M = clamp(.5 * pred + .3 * low + .2 * flat);
+    const lmFlag = lm.sentTop10.filter(x => x >= .68).length / Math.max(lm.sentTop10.length, 1);
+    flagged = Math.max(flagged, lmFlag);
+  }
+
+  const est = M === null ? {
+    gptzero:     .35 * B + .2 * G + .15 * T + .1 * P + .2 * E,
+    turnitin:    .35 * flagged + .25 * T + .1 * S + .1 * B + .2 * E,
+    originality: Math.pow(clamp(.3 * T + .25 * B + .15 * G + .1 * F + .2 * E), .7),
+    zerogpt:     .5 * flagged + .25 * B + .1 * C + .15 * E,
+    copyleaks:   .4 * F + .25 * T + .1 * S + .1 * G + .15 * E,
+  } : {
+    gptzero:     .65 * M + .15 * B + .1 * E + .1 * T,
+    turnitin:    .5 * M + .2 * flagged + .15 * T + .15 * E,
+    originality: Math.pow(clamp(.6 * M + .15 * T + .15 * B + .1 * E), .7),
+    zerogpt:     .45 * M + .35 * flagged + .2 * B,
+    copyleaks:   .5 * M + .3 * F + .2 * T,
   };
   for (const k in est) est[k] = Math.round(100 * clamp(est[k]));
   const overall = Math.round(mean(Object.values(est)));
@@ -323,9 +398,11 @@ function analyze(text, genre) {
   if (sentScores.filter((x, i) => TRANSITIONS.test(sents[i])).length >= 2) tips.push("Too many sentences start with formal transitions (Furthermore, Moreover, In conclusion…).");
   if (C > .6 && (!p || p.contr >= .5)) tips.push("No contractions, so it reads stiff for this style. Use don't, it's, we're where natural.");
   if (p && p.contr < .2 && contr > 1) tips.push("This style rarely uses contractions. Write them out.");
+  if (E >= .9 && sents.length >= 3) tips.push(`Every sentence is between ${Math.min(...lens)} and ${Math.max(...lens)} words long. Human writing usually has some very short sentences and some long, rambling ones.`);
+  if (lm && lm.top10 > .66) tips.push(`${Math.round(lm.top10 * 100)}% of the words are exactly what an AI model would predict next. Swap in less obvious word choices, specific details, names, numbers or personal asides.`);
   if (punct < 2) tips.push("Punctuation is very plain. An occasional dash, colon, parenthesis or question helps.");
 
-  return { n: toks.length, sents, sentScores, est, overall, tips, closest: closest[1].rate ? closest[0] : null };
+  return { n: toks.length, sents, sentScores, est, overall, tips, lm, closest: closest[1].rate ? closest[0] : null };
 }
 
 /* ======================================================= quick humanizer (free, local) */
@@ -411,9 +488,9 @@ async function deepHumanize(text, genre, onStep) {
   const key = $("key").value.trim(); if (!key) throw new Error("Add your API key in ⚙ AI settings, or switch to Quick mode.");
   const provider = $("provider").value, model = $("model").value.trim(), rounds = +$("rounds").value, voice = $("voice").value.trim();
   const banned = [...new Set([...AI_TELLS, ...Object.values(FINGERPRINTS).flat()])].join(", ");
-  let current = text, best = { text, score: analyze(text, genre).overall };
+  let current = text, best = { text, score: (await fullAnalyze(text, genre)).overall };
   for (let r = 1; r <= rounds; r++) {
-    const a = analyze(current, genre);
+    const a = await fullAnalyze(current, genre);
     onStep(`Round ${r} of ${rounds}…`);
     const prompt = [
       GENRES[genre].hint && `Target style: ${GENRES[genre].hint}.`,
@@ -426,12 +503,18 @@ async function deepHumanize(text, genre, onStep) {
     let draft = await callLLM(provider, model, key, prompt, Math.min(.7 + .1 * r, 1));
     if (voice && copied(draft, voice)) continue;
     current = draft;
-    const s = analyze(draft, genre).overall;
+    const s = (await fullAnalyze(draft, genre)).overall;
     if (s < best.score) best = { text: draft, score: s };
     if (s <= 20) break;
   }
   const polished = quickHumanize(best.text, genre);
-  return analyze(polished, genre).overall <= best.score ? polished : best.text;
+  return (await fullAnalyze(polished, genre)).overall <= best.score ? polished : best.text;
+}
+
+async function fullAnalyze(text, genre) {
+  let lm = null;
+  try { lm = await lmScore(text); } catch (e) { console.warn(e); }
+  return analyze(text, genre, lm);
 }
 
 /* ======================================================= rendering */
@@ -449,7 +532,7 @@ function renderDetectors(el, a, before) {
   if (!a) { el.innerHTML = `<div class="placeholder">${el.id === "inDet" ? "Detector estimates appear as you type." : "Scores for the humanized text appear here."}</div>`; return; }
   if (a.n < 40) { el.innerHTML = `<div class="placeholder">Add at least 40 words for a reliable estimate (${a.n} so far).</div>`; return; }
   el.innerHTML = `<div class="det-head"><div class="overall">${ring(a.overall)}<div><b style="color:${col(a.overall)}">${label(a.overall)}</b><small>average across ${DETECTORS.length} detectors${before ? ` · ${delta(before.overall, a.overall)}` : ""}</small></div></div>
-    <span class="badge" title="These are estimates modelled on each detector's published approach. They are not the detectors' real scores, which use private models.">estimates ⓘ</span></div>
+    <span class="badge" title="These are estimates modelled on each detector's published approach. They are not the detectors' real scores, which use private models.">${a.lm ? "AI-model check ✓" : "phrase check only"} · estimates ⓘ</span></div>
     <div class="rows">${DETECTORS.map(d => { const v = a.est[d.id]; return `<div class="rowd"><div class="name">${d.name}<small>${d.how}</small></div>
       <div class="track"><span style="width:${v}%;background:${col(v)}"></span></div>
       <div class="pct">${v}%${before ? `<span class="delta" style="color:${v <= before.est[d.id] ? "var(--green)" : "var(--red)"}">${v <= before.est[d.id] ? "▼" : "▲"} ${Math.abs(v - before.est[d.id])}</span>` : ""}</div></div>`; }).join("")}</div>`;
@@ -458,6 +541,12 @@ const delta = (b, a) => a <= b ? `<span style="color:var(--green)">▼ ${b - a} 
 
 function renderHeat(text, a) {
   if (!text.trim()) { $("heat").innerHTML = `<div class="empty">Nothing to show yet.</div>`; return; }
+  if (a.lm) {  // word-level: how predictable was each token to the AI model?
+    $("heat").innerHTML = html(LM.tok.decode([Number(LM.tok(text).input_ids.data[0])])) + a.lm.toks.map(t =>
+      `<span class="${t.rank < 1 ? "s-hi" : t.rank < 10 ? "s-mid" : "s-lo"}" title="AI's guess rank: #${t.rank + 1}">${html(t.str)}</span>`).join("") +
+      (a.lm.toks.length >= MAX_TOKENS - 2 ? `<span class="hint"> … (first ${MAX_TOKENS} tokens checked)</span>` : "");
+    return;
+  }
   $("heat").innerHTML = a.sents.map((s, i) => { const v = a.sentScores[i]; return `<span class="${v >= .45 ? "s-hi" : v >= .25 ? "s-mid" : "s-lo"}" title="${Math.round(v * 100)}% AI-like">${html(s)}</span>`; }).join(" ");
 }
 
@@ -479,29 +568,37 @@ document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
   if (mode === "deep" && !$("key").value.trim()) openDrawer();
 });
 
-function update() {
-  const t = $("input").value, n = words(t).length;
+let upd = 0;
+async function update() {
+  const t = $("input").value, n = words(t).length, my = ++upd;
   $("inCount").textContent = `${n} word${n === 1 ? "" : "s"}`;
-  inA = t.trim() ? analyze(t, genre) : null;
+  if (t.trim() && LM.state === "idle") lmLoad();
+  inA = t.trim() ? analyze(t, genre) : null;          // instant first pass
   renderDetectors($("inDet"), inA); renderTips(inA);
   if (inA) renderHeat(t, inA);
+  if (t.trim() && LM.state === "ready" && n >= 40) {   // then refine with the AI model
+    const a = await fullAnalyze(t, genre);
+    if (my !== upd) return;
+    inA = a; renderDetectors($("inDet"), inA); renderTips(inA); renderHeat(t, inA);
+  }
 }
 let deb; $("input").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(update, 250); });
 
 function setTab(heat) {
   $("tWrite").setAttribute("aria-pressed", !heat); $("tHeat").setAttribute("aria-pressed", heat);
   $("input").style.display = heat ? "none" : "block"; $("heat").style.display = heat ? "block" : "none";
-  if (heat) renderHeat($("input").value, inA || analyze($("input").value, genre));
+  if (heat && $("input").value.trim()) renderHeat($("input").value, inA || analyze($("input").value, genre));
 }
 $("tWrite").onclick = () => setTab(false); $("tHeat").onclick = () => setTab(true);
 $("sample").onclick = () => { $("input").value = SAMPLE; setTab(false); update(); };
 $("clear").onclick = () => { $("input").value = ""; outText = ""; $("output").innerHTML = `<div class="empty"><div style="font-size:28px">✦</div>Your humanized text will appear here.</div>`; $("copy").disabled = true; $("outCount").textContent = ""; renderDetectors($("outDet"), null); update(); };
 
-function renderOut() {
+async function renderOut() {
   $("output").textContent = outText;
   const n = words(outText).length; $("outCount").textContent = `${n} word${n === 1 ? "" : "s"}`;
-  renderDetectors($("outDet"), analyze(outText, genre), inA && inA.n >= 40 ? analyze($("input").value, genre) : null);
   $("copy").disabled = false;
+  const [o, i] = await Promise.all([fullAnalyze(outText, genre), fullAnalyze($("input").value, genre)]);
+  renderDetectors($("outDet"), o, i.n >= 40 ? i : null);
 }
 
 $("go").onclick = async () => {
@@ -514,7 +611,7 @@ $("go").onclick = async () => {
       btn.innerHTML = `<span class="spin"></span>Working…`;
       outText = await deepHumanize(t, genre, msg => btn.innerHTML = `<span class="spin"></span>${msg}`);
     }
-    renderOut();
+    await renderOut();
   } catch (e) { $("err").textContent = e.message; }
   finally { btn.disabled = false; btn.textContent = "Humanize →"; }
 };
@@ -532,6 +629,12 @@ function saveSettings() { try { if ($("remember").checked) { localStorage.setIte
 try { const k = localStorage.getItem("dl_key"), p = localStorage.getItem("dl_provider"); if (k) { $("key").value = k; $("remember").checked = true; } if (p) $("provider").value = p; } catch (e) {}
 
 renderDetectors($("inDet"), null); renderDetectors($("outDet"), null);
+LM.listeners.push(() => {
+  const el = $("lmStatus");
+  el.innerHTML = LM.state === "loading" ? `<span class="spin" style="border-color:var(--line);border-top-color:var(--green)"></span>${LM.msg}`
+    : LM.state === "ready" ? `<span style="color:var(--green)">● AI-detection model ready</span>` : LM.state === "failed" ? LM.msg : "";
+  if (LM.state === "ready") { update(); if (outText) renderOut(); }
+});
 </script>
 </body>
 </html>
